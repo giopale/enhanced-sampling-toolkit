@@ -61,6 +61,21 @@ class Function:
         except (ValueError, ZeroDivisionError, OverflowError):
             return math.nan
 
+    def partials(self, values: dict[str, float]) -> list[float]:
+        """The derivative of the value with respect to each argument: exact for COMBINE,
+        central differences for CUSTOM."""
+        x = [values[a] for a in self.args]
+        if self.kind == "combine":
+            terms = zip(x, self.coefficients, self.parameters, self.powers, strict=True)
+            return [float(c * n * (v - p) ** (n - 1)) if n != 0 else 0.0 for v, c, p, n in terms]
+        out = []
+        for k, arg in enumerate(self.args):
+            h = 1e-6 * max(1.0, abs(x[k]))
+            up, down = dict(values), dict(values)
+            up[arg], down[arg] = x[k] + h, x[k] - h
+            out.append((self.value(up) - self.value(down)) / (2 * h))
+        return out
+
 
 def function_from_action(action: Action, path: Path) -> Function:
     where = f"{path}: {action.name} {action.label}"

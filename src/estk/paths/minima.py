@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -121,3 +122,49 @@ def _persistent_minima(surface: Surface, values: np.ndarray) -> list[Minimum]:
         depth = level - float(flat[m]) if m in deaths else float("inf")
         minima.append(Minimum(index, _point(surface, index), float(flat[m]), depth, level))
     return minima
+
+
+def lowest_pass(
+    surface: Surface, start: Sequence[float], end: Sequence[float]
+) -> tuple[float, tuple[float, ...]]:
+    """The lowest pass between two points of a surface: flooding the grid from the lowest
+    value up (nearest neighbours along each axis), the level at which the two points are first
+    connected, and where. It is the smallest possible maximum along any path between them (the
+    transition state of a minimax path), found on the grid without relaxing a string."""
+    values = np.asarray(surface.values, dtype=float)
+    shape = values.shape
+    flat = values.reshape(-1)
+    seeds = []
+    for point in (start, end):
+        index = tuple(
+            int(np.clip(round((x - lo) / ((hi - lo) / (n - 1))), 0, n - 1))
+            for x, lo, hi, n in zip(point, surface.grid.lower, surface.grid.upper,
+                                    surface.grid.points, strict=True)
+        )  # fmt: skip
+        seeds.append(int(np.ravel_multi_index(index, shape)))
+    if seeds[0] == seeds[1]:
+        raise EstError("the two points are on the same grid point")
+    if not all(np.isfinite(flat[k]) for k in seeds):
+        raise EstError("a point is where the surface has no data")
+    parent = np.full(flat.size, -1)
+    strides = [int(np.prod(shape[d + 1 :])) for d in range(len(shape))]
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = int(parent[i])
+        return i
+
+    for cell in (int(i) for i in np.argsort(flat, kind="stable") if np.isfinite(flat[i])):
+        parent[cell] = cell
+        coords = np.unravel_index(cell, shape)
+        for d in range(len(shape)):
+            for step in (-1, 1):
+                c = coords[d] + step
+                if 0 <= c < shape[d]:
+                    other = cell + step * strides[d]
+                    if parent[other] >= 0:
+                        parent[root(other)] = root(cell)
+        if parent[seeds[0]] >= 0 and parent[seeds[1]] >= 0 and root(seeds[0]) == root(seeds[1]):
+            return float(flat[cell]), _point(surface, tuple(int(i) for i in coords))
+    raise EstError("the two points are never connected (no data between them)")

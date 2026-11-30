@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 import os
 import re
 import sys
@@ -281,6 +282,20 @@ def reweight(
             "bar of one simulation, e.g. of walkers sharing a bias."
         ),
     ] = 1,
+    geometric: Annotated[
+        bool,
+        typer.Option(
+            "--geometric",
+            help="Also write the geometric free-energy surfaces "
+            "<run>.geometric.dat (needs the metric of estk cv metric).",
+        ),
+    ] = False,
+    metric: Annotated[
+        str | None, typer.Option(help="Metric column for --geometric (default: metric-<cvs>).")
+    ] = None,
+    lam: Annotated[
+        float, typer.Option("--lambda", help="Length λ of the geometric surface, Å.")
+    ] = 1.0,
     select: SelectOption = None,
 ) -> None:
     """Reweight every run to a free-energy surface (or property average) on a common grid.
@@ -309,6 +324,20 @@ def reweight(
     )
     folder = output or Path("reweight-" + "-".join([*names, *([prop] if prop else [])]))
     paths = result.save(folder, compress=compress)
+    if geometric:
+        from estk.cv.metric import metric_name
+        from estk.reweight.geometric import geometric_surfaces
+
+        if prop:
+            raise EstError("--geometric is for free-energy surfaces, not --property")
+        suffix = ".geometric.dat.gz" if compress else ".geometric.dat"
+        surfaces = geometric_surfaces(project, result, metric or metric_name(names), lam=lam,
+                                      combine=mode or "equal")  # fmt: skip
+        paths += [s.save(folder / f"{name}{suffix}") for name, s in surfaces.items()]
+        frames = sum(s.metadata.get("metric_frames") or 0 for n, s in surfaces.items()
+                     if n != "combined")  # fmt: skip
+        console.print(f"geometric surfaces (λ = {lam:g} Å) from the metric on {frames} frames",
+                      style="dim")  # fmt: skip
 
     grid = result.grid
     for name, lo, hi, n in zip(grid.names, grid.lower, grid.upper, grid.points, strict=True):
@@ -1122,6 +1151,90 @@ def average(
     console.print(f"wrote {data_path}")
 
 
+@app.command("barrier")
+@handle_errors
+def barrier(
+    folder: Annotated[
+        Path, typer.Argument(help="Folder of estk reweight --geometric, e.g. reweight-d0-cn.")
+    ],
+    start: Annotated[str | None, typer.Option(help="Start point, e.g. 2.09,1.98.")] = None,
+    end: Annotated[str | None, typer.Option(help="End point, e.g. 1.86,1.0.")] = None,
+    min_depth: Annotated[
+        float, typer.Option(help="Basins shallower than this (kT) are merged into neighbours.")
+    ] = 2.0,
+    automatic: Annotated[
+        bool,
+        typer.Option("--automatic", help="Automatic basins even if estk.yaml names regions."),
+    ] = False,
+    images: Annotated[int, typer.Option(help="Images (points) along the paths.")] = 25,
+    units: UnitsOption = None,
+) -> None:
+    """Barriers from the standard and the geometric free-energy surface, side by side:
+    F_TS - min F and F_TS - F_A (standard), F^G_TS - F_A (geometric, independent of how the
+    CVs are parametrized), with F_A the free energy of the start basin, and ΔF = F_B - F_A."""
+    from estk.analysis.barriers import QUANTITIES, free_energy_barriers
+    from estk.io.textfile import write_text_atomic
+    from estk.plotting.core import energy_scale
+    from estk.project import Project
+    from estk.surface import Surface
+
+    def load(stem: str) -> Surface | None:
+        for suffix in (".dat", ".dat.gz"):
+            if (folder / f"{stem}{suffix}").is_file():
+                return Surface.load(folder / f"{stem}{suffix}")
+        return None
+
+    fes, geometric = load("combined"), load("combined.geometric")
+    if fes is None or geometric is None:
+        raise EstError(f"{folder}: needs combined.dat and combined.geometric.dat "
+                       "(estk reweight ... --geometric)")  # fmt: skip
+    runs = {}
+    for name in fes.metadata.get("runs", []):
+        pair = load(name), load(f"{name}.geometric")
+        if pair[0] is not None and pair[1] is not None:
+            runs[name] = pair
+    names = fes.grid.names
+    result = free_energy_barriers(
+        Project(_project_config()), fes, geometric, runs=runs,
+        start=_parse_point(start, "start", len(names)), end=_parse_point(end, "end", len(names)),
+        min_depth_kt=min_depth, automatic=automatic, path_options={"images": images},
+    )  # fmt: skip
+    result.standard_path.save(folder / "barrier-standard.mep.dat")
+    result.geometric_path.save(folder / "barrier-geometric.mep.dat")
+
+    units, _ = _display(units, None)
+    factor, label = energy_scale(result.units, units, result.kbt)
+    a, b = result.basins
+
+    def cell(key: str) -> str:
+        value, error = result.values[key] * factor, result.errors.get(key)
+        return f"{value:.3g}" + (f" ± {error * factor:.2g}" if error is not None else "")
+
+    table = Table(f"({label})", f"forward {a} → {b}", f"reverse {b} → {a}",
+                  title=f"barriers on {' / '.join(names)}")  # fmt: skip
+    for key, text in QUANTITIES:
+        table.add_row(text, cell(f"forward.{key}"), cell(f"reverse.{key}"))
+    table.add_row("ΔF = F_B - F_A", cell("dF"), "", style="dim")
+    console.print(table)
+    console.print(
+        f"F_A, F_B: -kT ln ∫ exp(-F/kT) ds over the basins ({result.metadata['basin_mode']}); "
+        f"λ = {result.metadata['lambda_angstrom']} Å; "
+        + (f"errors: standard error between {len(result.runs)} runs" if result.errors
+           else "no errors (needs per-run surfaces)"),
+        style="dim",
+    )  # fmt: skip
+    keys = list(result.values)
+    lines = ["#! FIELDS quantity value error " + " ".join(f"run.{r}" for r in result.runs)]
+    lines.append(f"#! SET estk.units {json.dumps(result.units)}")
+    lines.append(f"#! SET estk.basins {json.dumps(list(result.basins))}")
+    for key in keys:
+        cells = [result.values[key], result.errors.get(key, float("nan")),
+                 *[r[key] for r in result.runs.values()]]  # fmt: skip
+        lines.append(" ".join([key, *(f"{v:.10g}" for v in cells)]))
+    write_text_atomic(folder / "barriers.dat", "\n".join(lines) + "\n")
+    console.print(f"wrote {folder / 'barriers.dat'} and the two paths (barrier-*.mep.dat)")
+
+
 structures_app = typer.Typer(
     help="Atomic configurations picked from the simulations.", no_args_is_help=True
 )
@@ -1644,6 +1757,85 @@ def cv_compute(
         listed = ", ".join(sources)
         console.print(f"to use {listed}: --save, or cv.<name>.source in {CONFIG_FILENAME}",
                       style="dim")  # fmt: skip
+
+
+@cv_app.command("metric")
+@handle_errors
+def cv_metric(
+    names: Annotated[list[str], typer.Argument(help="CVs of the surface, e.g. d0 cn.")],
+    plumed_input: Annotated[
+        Path | None,
+        typer.Option(
+            "--plumed",
+            help="PLUMED input defining the CVs (default: the first "
+            "run's own input, files.plumed_input).",
+        ),
+    ] = None,
+    output_dir: Annotated[
+        str, typer.Option(help="Folder in each run for the metric file.")
+    ] = "cv_analysis",
+    dump: Annotated[str, typer.Option(help="LAMMPS dump in each run folder.")] = "traj.lammpstrj",
+    every: Annotated[int, typer.Option(help="Use every n-th frame of the dump.")] = 1,
+    jobs: Annotated[int, typer.Option("--jobs", "-j", help="Dumps read in parallel.")] = 1,
+    save: Annotated[
+        bool, typer.Option("--save", help="Set cv.<name>.source in estk.yaml to the files written.")
+    ] = False,
+) -> None:
+    """The metric sqrt(det G), G_ij = grad s_i . grad s_j over all atoms (Å), of the CVs on
+    each dump frame, for the geometric free-energy surface (estk reweight --geometric). The
+    CVs are recomputed with their own definitions and compared with COLVAR."""
+    from estk.config import set_cv_values
+    from estk.cv import Metric, compute_cvs
+    from estk.cv.metric import metric_name
+    from estk.project import Project
+
+    config = load_config(_state["config"])
+    if save and config.path is None:
+        raise EstError(f"--save: no {CONFIG_FILENAME} found (run estk init first)")
+    project = Project(config)
+    if not project.runs:
+        raise EstError("no runs found")
+    source = plumed_input or project.runs[0].plumed_path
+    name = metric_name(names)
+    program = Metric.from_plumed(source, names, file=f"{output_dir}/CV-{name}")
+    console.print(f"CVs from {source}", style="dim")
+    written = compute_cvs(project.runs, program, dump=dump, every=every, jobs=jobs)
+    table = Table("run", "walker", "frames", "steps", "file")
+    for item in written:
+        walker = "-" if item.walker is None else str(item.walker)
+        table.add_row(item.run, walker, str(item.frames), f"{item.first_step} – {item.last_step}",
+                      os.path.relpath(item.path, config.runs_root))  # fmt: skip
+    console.print(table)
+    sources = {v: program.file for v in program.values}
+    if save:
+        set_cv_values(config.path, "source", sources)  # type: ignore[arg-type]
+        config = load_config(_state["config"])
+    else:  # this command still needs them, for the check below
+        from estk.config import CVConfig
+
+        for value, file in sources.items():
+            config.cv[value] = CVConfig(source=file)
+
+    # the recomputed CVs against COLVAR, at the same steps
+    check = Table("run", *[f"max |Δ{c}|" for c in names], "frames compared")
+    worst = 0.0
+    for run in Project(config).runs:
+        t = run.load_cvs([*names, *(f"check-{c}" for c in names)], time=(None, None),
+                         select=False)  # fmt: skip
+        diffs = [float(np.max(np.abs(t[c] - t[f"check-{c}"]))) for c in names]
+        scales = [max(1e-12, float(np.ptp(t[c]))) for c in names]
+        worst = max(worst, *(d / s for d, s in zip(diffs, scales, strict=True)))
+        check.add_row(run.name, *[f"{d:.3g}" for d in diffs], str(len(t)))
+    console.print(check)
+    if worst > 1e-3:
+        err_console.print(
+            "[yellow]the recomputed CVs differ from COLVAR: check that the PLUMED input "
+            "defines them as in the simulation (atoms, switching function, units)[/yellow]"
+        )
+    else:
+        console.print("recomputed CVs match COLVAR", style="dim")
+    if save:
+        console.print(f"set cv.<name>.source in {config.path}: {', '.join(sources)}")
 
 
 @cv_app.command("proton-transfer")

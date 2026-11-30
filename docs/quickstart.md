@@ -394,6 +394,55 @@ estk cv proton-transfer --kind indirect --donor pt_type1 --acceptor site_A \
   ECToolkits sometimes uses the donor itself as the "bridge", by a numerical accident.
   `--ectoolkits-compat` reproduces that, to compare with old files.
 
+### Barriers that don't depend on the choice of CVs (geometric free energy)
+
+A barrier read off a free-energy surface depends on how the CVs are parametrized. For example,
+a distance and a switching function of that distance give different barriers for the same
+reaction. The geometric surface of Bal et al. (*J. Chem. Phys.* **153**, 114118 (2020)) removes
+this:
+
+  F^G(s) = F(s) − kT ln(λⁿ ⟨√det G⟩_s),   G_ij = ∇s_i · ∇s_j,
+
+where ∇s_i is the gradient of CV i with respect to all atom positions (Å) and λ = 1 Å.
+`F^G_TS − F_A` is then the same in any parametrization.
+
+```bash
+estk cv metric d0 cn -j 16 --save              # √det G on every dump frame
+estk reweight d0 cn --geometric                # also writes <run>.geometric.dat, combined.geometric.dat
+estk barrier reweight-d0-cn                    # standard and geometric barriers side by side
+```
+
+- **`cv metric`.**
+  - It recomputes d0 and cn from the dumps, using the definitions in the simulation's own
+    PLUMED input (the first run's `files.plumed_input`, or `--plumed`), with analytic
+    gradients.
+  - It compares the recomputed values with COLVAR. If they differ, the input doesn't define
+    the CVs as the simulation did, and the metric would be wrong.
+  - Supported CVs: `DISTANCE`, `DISTANCES` with `MIN`/`MAX`, `COORDINATION`, `COMBINE` and
+    `CUSTOM`.
+- **`reweight --geometric`.** It averages the metric on the grid, using the same kernels and
+  bandwidths as F. The metric exists only at dump frames, so check the effective frames near
+  the transition state.
+- **`barrier`** gives, forward and reverse:
+
+  | quantity | meaning |
+  |---|---|
+  | F_TS − min F | the usual barrier, from the bottom of the start basin |
+  | F_TS − F_A | the barrier from the free energy of the start basin |
+  | F^G_TS − F_A | the geometric barrier: independent of the parametrization |
+  | F^G_TS − F_TS | the size of the correction |
+
+  - **Basin free energies:** F_A = −kT ln ∫_A e^(−F/kT) ds over the start basin's grid points,
+    using `estk basins` basins (automatic or named regions). ΔF = F_B − F_A.
+  - **Transition states:** F_TS and F^G_TS are the lowest passes between the two ends of the
+    minimum energy path, on F and on F^G. The lowest pass is the smallest possible maximum
+    along any path between them, found on the grid, so it doesn't depend on a string
+    converging.
+  - **Errors** are the standard error between runs.
+  - **Rates and the mass-dependent constant of Eq. 20 are left out.**
+- **The correction matters most for sharp CVs.** A coordination number with a steep switching
+  function (NN = 24) has large, quickly varying gradients near the transition state.
+
 ### Basin populations
 
 How much of the equilibrium ensemble is in each basin, and the average of any quantity there:
