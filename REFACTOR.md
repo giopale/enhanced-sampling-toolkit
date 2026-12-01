@@ -1163,7 +1163,9 @@ Notes on what was built:
 **Status:** in progress
 
 **Done so far:** unit tests for every module and the regression test on the reference runs
-(`tests/`, 176 tests); `docs/quickstart.md`, a walk through one analysis with real output and
+(`tests/`, 280 tests); CI on GitHub Actions (`.github/workflows/ci.yml`): ruff lint and format
+check (ruff pinned in `[dev]`), and the tests on Python 3.10 to 3.13, on every push and pull
+request; `docs/quickstart.md`, a walk through one analysis with real output and
 figures (`docs/images/`, made from `tests/data/runs`), linked from the README.
 **Left:** CI, a page on the reweighting conventions (sections 6–8), per-command pages.
 

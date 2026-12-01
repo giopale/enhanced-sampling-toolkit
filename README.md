@@ -1,5 +1,7 @@
 # enhanced-sampling-toolkit
 
+[![CI](https://github.com/giopale/enhanced-sampling-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/giopale/enhanced-sampling-toolkit/actions/workflows/ci.yml)
+
 Tools for analysing MD + enhanced sampling simulations (LAMMPS + PLUMED/OPES): reweighting to
 free-energy surfaces, minimum-energy paths, barrier convergence and structure extraction.
 

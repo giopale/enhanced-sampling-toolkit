@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "ruff==0.17.6"]  # ruff pinned: a new version may reformat code
 
 [project.scripts]
 estk = "estk.cli.main:run"
