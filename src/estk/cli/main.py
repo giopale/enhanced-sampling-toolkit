@@ -542,7 +542,7 @@ def mep(
     from estk.io.textfile import base_name
     from estk.paths import find_minima, minimum_energy_path
     from estk.surface import Surface
-    from estk.units import energy_factor
+    from estk.units import energy_factor, is_natural
 
     surface = Surface.load(file)
     reaction = load_config(_state["config"]).reaction
@@ -576,10 +576,12 @@ def mep(
     path.save(target)
 
     kbt = surface.metadata.get("kbt")
-    to_ev = energy_factor(surface.units) / energy_factor("ev")
+    natural = is_natural(surface.units)
+    to_ev = None if natural else energy_factor(surface.units) / energy_factor("ev")
 
     def energy(value: float) -> str:
-        text = f"{value:.3f} {surface.units} = {value * to_ev:.4f} eV"
+        text = f"{value:.3f} {'natural units' if natural else surface.units}"
+        text += f" = {value * to_ev:.4f} eV" if to_ev is not None else ""
         return text + (f" = {value / kbt:.2f} kT" if kbt else "")
 
     if method == "basins" and start is None and kbt:

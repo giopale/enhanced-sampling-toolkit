@@ -138,7 +138,6 @@ def test_plumed_bias_factor_from_state_file(tmp_path):
     [
         ("w: UPPER_WALLS ARG=a,b AT=1\n", "2 ARG but 1 AT"),
         ("o: OPES_METAD ...\n ARG=a\n", "unterminated"),
-        ("UNITS NATURAL\n", "NATURAL"),
         ("INCLUDE FILE=plumed.dat\n", "INCLUDE loop"),
         ("o: OPES_METAD ARG=a BIASFACTOR=ten\n", "BIASFACTOR"),
     ],
@@ -160,4 +159,60 @@ def test_units():
     with pytest.raises(EstError, match="unknown energy unit"):
         units.energy_factor("hartree/particle")
     with pytest.raises(EstError, match="simulation.timestep"):
-        units.lammps_time_factor("lj")
+        units.lammps_time_factor("fancy")  # an unknown units style
+
+
+# --- natural units (UNITS NATURAL, LAMMPS units lj) -------------------------------------------
+
+LJ_LOG = """LAMMPS (2 Aug 2023)
+units lj
+timestep 0.002
+fix 1 all nvt temp 1.5 1.5 0.1
+run 1000
+Step Temp PotEng
+0 1.49 -5.1
+1000 1.51 -5.0
+Loop time of 1.0 on 1 procs
+"""
+LJ_PLUMED = """UNITS NATURAL
+r: DISTANCE ATOMS=1,2
+metad: METAD ARG=r SIGMA=0.01 HEIGHT=0.25 PACE=2500 BIASFACTOR=10 TEMP=1.5
+PRINT ARG=r,metad.bias FILE=COLVAR STRIDE=2500
+"""
+
+
+def test_natural_units(tmp_path):
+    from estk.cv import CVProgram
+    from estk.io.lammpstrj import Box
+    from estk.plotting.core import energy_scale
+    from estk.project import Project
+
+    plumed = read_input(write(tmp_path / "plumed.dat", LJ_PLUMED))
+    assert plumed.time_units == plumed.energy_units == "natural"
+    assert units.kbt(1.5, "natural") == 1.5  # k_B = 1
+    with pytest.raises(EstError, match="natural units"):
+        units.energy_factor("natural")
+    assert units.lammps_time_factor("lj") == 1.0
+    # shown as they are, or in kT; never "converted" to eV
+    assert energy_scale("natural", "eV", 1.5) == (1.0, "natural units")
+    assert energy_scale("natural", "kT", 1.5) == pytest.approx((1 / 1.5, "kT"))
+    # lengths in the MD code's unit: no conversion of the dump's positions
+    program = CVProgram.from_plumed(tmp_path / "plumed.dat", names=["r"])
+    box = Box(lo=np.zeros(3), matrix=np.eye(3) * 10)
+    assert program.evaluate(np.array([[1.0, 1, 1], [2.5, 1, 1]]), box)["r"] == pytest.approx(1.5)
+
+    run = tmp_path / "dimer"
+    run.mkdir()
+    (run / "log.lammps").write_text(LJ_LOG)
+    (run / "plumed.plumed").write_text(LJ_PLUMED)
+    rng = np.random.default_rng(0)
+    r = rng.uniform(0.9, 3.0, 2000)
+    t = np.arange(2000) * 5.0  # τ: every 2500 steps of 0.002
+    np.savetxt(run / "COLVAR", np.column_stack([t, r, np.zeros_like(r)]), fmt="%.6f",
+               header="FIELDS time r metad.bias", comments="#! ")  # fmt: skip
+    (tmp_path / "estk.yaml").write_text("runs:\n  pattern: dimer\ncv:\n  r: {bandwidth: 0.05}\n")
+    project = Project(tmp_path / "estk.yaml")
+    meta = project.runs[0].metadata
+    assert meta.temperature == 1.5 and meta.kbt == 1.5 and meta.timestep == 0.002
+    surface = project.reweight(["r"], points=50).combined
+    assert surface.units == "natural" and surface.metadata["kbt"] == 1.5

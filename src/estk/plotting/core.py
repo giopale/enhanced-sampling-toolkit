@@ -10,7 +10,7 @@ import matplotlib
 from matplotlib.colors import Colormap, LinearSegmentedColormap, is_color_like
 
 from estk.errors import EstError
-from estk.units import energy_factor
+from estk.units import NATURAL, energy_factor, is_natural
 
 STYLES_DIR = Path(__file__).parent / "styles"
 
@@ -68,7 +68,8 @@ PROPERTY_CMAP = LinearSegmentedColormap.from_list(
     "estk_property", list(_ORANGE_STEPS)
 ).with_extremes(bad="white")
 
-DISPLAY_UNITS = {"kj/mol": "kJ/mol", "kcal/mol": "kcal/mol", "ev": "eV", "kt": "kT"}
+DISPLAY_UNITS = {"kj/mol": "kJ/mol", "kcal/mol": "kcal/mol", "ev": "eV", "kt": "kT",
+                 NATURAL: "natural units"}  # fmt: skip
 
 
 def style_path(style: str | Path) -> str:
@@ -109,6 +110,8 @@ def energy_scale(units: str, to: str | None, kbt: float | None) -> tuple[float, 
         if not kbt:
             raise EstError("kT unknown for this surface; can't show energies in kT")
         return 1.0 / kbt, "kT"
+    if is_natural(units):  # can't be converted to eV etc.: shown as they are
+        return 1.0, DISPLAY_UNITS[NATURAL]
     return energy_factor(units) / energy_factor(target), DISPLAY_UNITS.get(target, to)
 
 

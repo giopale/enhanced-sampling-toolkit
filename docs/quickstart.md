@@ -770,6 +770,12 @@ Grids written by the old scripts (`pot*-rew-fes.dat`, `*-AVG.dat`) can be read b
 
 ## 11. Common situations
 
+**Natural units** (PLUMED `UNITS NATURAL`, LAMMPS `units lj`, e.g. a Lennard-Jones test system).
+- **Energies:** k_B = 1, so kT is the temperature, and energies stay in the MD code's unit.
+  They are shown in natural units or in kT (`--units kT`), never converted to eV.
+- **Lengths:** in the MD code's unit (σ), so the geometric surface's λ is 1 σ.
+- **Times:** in τ, handled like ps, so time windows given "in ns" mean units of 1000 τ.
+
 **Frames past a PLUMED wall.** The walls confine the system, and the frames beyond them carry
 the wall energy, which is not in the OPES bias. Either keep the grid inside the wall
 (`--limits d0=1.5,2.2`) or add the wall energies to the bias with `--include-walls`. They are

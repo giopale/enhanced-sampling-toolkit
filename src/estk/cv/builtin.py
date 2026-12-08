@@ -191,7 +191,9 @@ class CVProgram:
         prints: list[Print] = []
         length_unit = 10.0
         for action in actions:
-            if action.name == "UNITS" and action.get("LENGTH"):
+            if action.name == "UNITS" and "NATURAL" in action.flags:
+                length_unit = 1.0  # the MD code's length unit, as in the dump
+            elif action.name == "UNITS" and action.get("LENGTH"):
                 unit = action.get("LENGTH").lower()  # type: ignore[union-attr]
                 if unit not in _LENGTH_ANGSTROM:
                     raise EstError(f"{path}: UNITS LENGTH={action.get('LENGTH')} not supported")

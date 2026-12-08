@@ -115,8 +115,9 @@ def read_input(path: Path) -> PlumedInput:
 
     for action in actions:
         if action.name == "UNITS":
-            if "NATURAL" in action.flags:
-                raise EstError(f"{path}: UNITS NATURAL is not supported")
+            if "NATURAL" in action.flags:  # k_B = 1, the MD code's units
+                plumed.time_units = plumed.energy_units = "natural"
+                continue
             plumed.time_units = action.get("TIME") or plumed.time_units
             plumed.energy_units = action.get("ENERGY") or plumed.energy_units
         elif action.name in BIAS_ACTIONS:
