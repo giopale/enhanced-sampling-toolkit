@@ -35,6 +35,7 @@ class RunMetadata:
     lammps_units: str | None = None
     bias_label: str | None = None
     bias_column: str | None = None
+    rct_column: str | None = None  # metadynamics: c(t), subtracted from the bias for the weights
     bias_factor: float | None = None
     time_units: str = "ps"  # PLUMED units of COLVAR time
     energy_units: str = "kj/mol"  # PLUMED units of the bias
@@ -92,6 +93,7 @@ def read_run_metadata(
             meta.bias_label = bias.label
             meta.walkers_mpi = bias.walkers_mpi
             _set(meta, "bias_column", bias.bias_column, plumed_input.name)
+            _set(meta, "rct_column", bias.rct_column, plumed_input.name)
             _set(meta, "bias_factor", bias.bias_factor, plumed_input.name)
             if meta.temperature is None:
                 _set(meta, "temperature", bias.temperature, plumed_input.name)

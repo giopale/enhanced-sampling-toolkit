@@ -45,10 +45,17 @@ class Bias:
     temperature: float | None = None
     state_file: str | None = None
     walkers_mpi: bool = False  # WALKERS_MPI: all walkers (LAMMPS partitions) share the bias
+    calc_rct: bool = False  # metadynamics with CALC_RCT: c(t) is printed as <label>.rct
 
     @property
     def bias_column(self) -> str:
         return f"{self.label}.bias"
+
+    @property
+    def rct_column(self) -> str | None:
+        """The column of c(t) to subtract from the bias when reweighting well-tempered
+        metadynamics (Tiwary and Parrinello), or None (OPES: the bias alone)."""
+        return f"{self.label}.rct" if self.calc_rct else None
 
 
 @dataclass
@@ -138,6 +145,7 @@ def _read_bias(action: Action, path: Path) -> Bias:
     bias.temperature = _to_float(action.get("TEMP"), path, "TEMP")
     bias.state_file = action.get("STATE_WFILE") or action.get("STATE_RFILE")
     bias.walkers_mpi = "WALKERS_MPI" in action.flags
+    bias.calc_rct = action.name in ("METAD", "PBMETAD") and "CALC_RCT" in action.flags
     if bias.bias_factor is None and action.name == "OPES_METAD_EXPLORE":
         log.warning("%s: OPES_METAD_EXPLORE without BIASFACTOR", path)
     if bias.bias_factor is None and bias.state_file:

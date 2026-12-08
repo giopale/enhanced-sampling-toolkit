@@ -216,3 +216,40 @@ def test_natural_units(tmp_path):
     assert meta.temperature == 1.5 and meta.kbt == 1.5 and meta.timestep == 0.002
     surface = project.reweight(["r"], points=50).combined
     assert surface.units == "natural" and surface.metadata["kbt"] == 1.5
+
+
+def test_metadynamics_weights_subtract_rct(tmp_path):
+    """Well-tempered metadynamics with CALC_RCT: the weights use V - c(t) (b1.bias - b1.rct);
+    OPES, or a bias column set by hand, use the column as it is."""
+    from estk.project import Project
+
+    plumed = LJ_PLUMED.replace(
+        "metad: METAD ARG=r SIGMA=0.01 HEIGHT=0.25 PACE=2500 BIASFACTOR=10 TEMP=1.5",
+        "METAD ARG=r SIGMA=0.01 HEIGHT=0.25 PACE=2500 BIASFACTOR=10 TEMP=1.5 CALC_RCT LABEL=b1",
+    ).replace("metad.bias", "b1.bias,b1.rct")
+    assert read_input(write(tmp_path / "p.dat", plumed)).bias.rct_column == "b1.rct"
+    run = tmp_path / "dimer"
+    run.mkdir()
+    (run / "log.lammps").write_text(LJ_LOG)
+    (run / "plumed.plumed").write_text(plumed)
+    t = np.arange(10) * 5.0
+    bias, rct = np.linspace(0, 9, 10), np.linspace(0, 4.5, 10)
+    np.savetxt(run / "COLVAR", np.column_stack([t, np.full(10, 1.5), bias, rct]), fmt="%.6f",
+               header="FIELDS time r b1.bias b1.rct", comments="#! ")  # fmt: skip
+    (tmp_path / "estk.yaml").write_text("runs:\n  pattern: dimer\n")
+    table = Project(tmp_path / "estk.yaml").runs[0].load_cvs(["r"])
+    np.testing.assert_allclose(table.bias, bias - rct)
+    assert table.report.rct_subtracted == "b1.rct"
+
+    (tmp_path / "estk.yaml").write_text(
+        "runs:\n  pattern: dimer\nsimulation:\n  bias_column: b1.rct\n"  # set by hand
+    )
+    table = Project(tmp_path / "estk.yaml").runs[0].load_cvs(["r"])
+    np.testing.assert_allclose(table.bias, rct)
+
+    np.savetxt(run / "COLVAR", np.column_stack([t, np.full(10, 1.5), bias]), fmt="%.6f",
+               header="FIELDS time r b1.bias", comments="#! ")  # fmt: skip
+    (tmp_path / "estk.yaml").write_text("runs:\n  pattern: dimer\n")
+    table = Project(tmp_path / "estk.yaml").runs[0].load_cvs(["r"])  # warns: no c(t)
+    np.testing.assert_allclose(table.bias, bias)
+    assert read_input(write(tmp_path / "o.dat", PLUMED_INPUT)).bias.rct_column is None  # OPES

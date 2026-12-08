@@ -119,6 +119,7 @@ class LoadReport:
     nan: dict[str, int] = field(default_factory=dict)  # column -> rows dropped for NaN
     filtered: int = 0
     deselected: int = 0  # rows left out by the selection
+    rct_subtracted: str | None = None  # the c(t) column subtracted from the bias, if any
     rows: int = 0
     # "<cv> upper/lower <AT>" -> (frames past the wall, largest wall energy in k_BT or None)
     walls: dict[str, tuple[int, float | None]] = field(default_factory=dict)
@@ -298,6 +299,7 @@ def _merge_reports(reports: list[LoadReport]) -> LoadReport:
         merged.outside_time += r.outside_time
         merged.filtered += r.filtered
         merged.deselected += r.deselected
+        merged.rct_subtracted = merged.rct_subtracted or r.rct_subtracted
         merged.rows += r.rows
         merged.walls_in_bias |= r.walls_in_bias
         for name, n in r.missing.items():
@@ -436,6 +438,17 @@ def _load_walker(
             take(table, name, _column_in(table, name), joined[path])
     time_ps = time_ps[selection]
     bias_values = colvar.column(bias_column)[rows] if bias and bias_column else None
+    # well-tempered metadynamics: weights exp((V - c(t)) / kT), with c(t) printed by CALC_RCT;
+    # only for the bias's own column (not for a bias_column set by hand, e.g. <label>.rbias)
+    rct = meta.rct_column if bias_column == f"{meta.bias_label}.bias" else None
+    if bias_values is not None and rct is not None:
+        if colvar.has(rct):
+            bias_values = bias_values - colvar.column(rct)[rows]
+            report.rct_subtracted = rct
+        else:
+            log.warning("%s: METAD with CALC_RCT but no %s column: the weights lack the c(t) "
+                        "correction; print %s (or %s.rbias)", colvar.path, rct, rct,
+                        meta.bias_label)  # fmt: skip
 
     # Walls act on the unscaled CVs, so they are evaluated before scaling.
     wall_past: dict[str, np.ndarray] = {}

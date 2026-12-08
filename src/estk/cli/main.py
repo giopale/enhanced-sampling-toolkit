@@ -167,7 +167,11 @@ def runs() -> None:
             *([walkers] if any_walkers else []),
             _fmt(meta.temperature),
             _fmt(meta.timestep),
-            meta.bias_column or "-",
+            (
+                f"{meta.bias_column} - {meta.rct_column}"
+                if meta.rct_column and meta.bias_column == f"{meta.bias_label}.bias"
+                else meta.bias_column or "-"
+            ),  # fmt: skip
             _fmt(meta.bias_factor),
             walls or "-",
             f"{meta.time_units}, {meta.energy_units}",
