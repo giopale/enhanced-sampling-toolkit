@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 from matplotlib import patheffects
 from matplotlib.axes import Axes
+from matplotlib.ticker import NullLocator
 
 from estk.plotting.core import INK_MUTED, INK_SECONDARY, SERIES, energy_scale
 
@@ -52,6 +53,9 @@ def plot_convergence(result: object, ax: Axes | None = None, *, units: str | Non
     log_x = result.parameter == "bandwidth" and x.min() > 0 and x.max() / x.min() >= 8  # type: ignore[attr-defined]
     if log_x:
         ax.set_xscale("log")
+        if len(x) <= 10:  # a log axis labels only powers of 10: label the scanned values instead
+            ax.set_xticks(x, [f"{v:g}" for v in x])
+            ax.xaxis.set_minor_locator(NullLocator())
     # room for the end values inside the axes
     left, right = ax.get_xlim()
     ax.set_xlim(left, right * (right / left) ** 0.12 if log_x else right + 0.12 * (right - left))
