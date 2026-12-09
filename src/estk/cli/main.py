@@ -340,8 +340,9 @@ def reweight(
         paths += [s.save(folder / f"{name}{suffix}") for name, s in surfaces.items()]
         frames = sum(s.metadata.get("metric_frames") or 0 for n, s in surfaces.items()
                      if n != "combined")  # fmt: skip
-        console.print(f"geometric surfaces (λ = {lam:g} Å) from the metric on {frames} frames",
-                      style="dim")  # fmt: skip
+        length = _length_unit(next(iter(surfaces.values())).units)
+        console.print(f"geometric surfaces (λ = {lam:g} {length}) from the metric on "
+                      f"{frames} frames", style="dim")  # fmt: skip
 
     grid = result.grid
     for name, lo, hi, n in zip(grid.names, grid.lower, grid.upper, grid.points, strict=True):
@@ -1224,7 +1225,7 @@ def barrier(
     console.print(table)
     console.print(
         f"F_A, F_B: -kT ln ∫ exp(-F/kT) ds over the basins ({result.metadata['basin_mode']}); "
-        f"λ = {result.metadata['lambda_angstrom']} Å; "
+        f"λ = {result.metadata['lambda_angstrom']:g} {_length_unit(result.units)}; "
         + (f"errors: standard error between {len(result.runs)} runs" if result.errors
            else "no errors (needs per-run surfaces)"),
         style="dim",
@@ -2052,6 +2053,13 @@ def check_model_deviation(
     with plot_style(style):
         fig = plot_model_deviation(series, column, low=low, high=high)
         _save_figure(fig, output or [Path("model_deviation.png")])
+
+
+def _length_unit(energy_units: str) -> str:
+    """Å, or the MD code's own length unit for natural (LJ) units."""
+    from estk.units import is_natural
+
+    return "σ (length unit)" if is_natural(energy_units) else "Å"
 
 
 def _parse_point(text: str | None, option: str, ndim: int) -> list[float] | None:
