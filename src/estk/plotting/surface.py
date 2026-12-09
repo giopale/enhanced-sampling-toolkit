@@ -74,6 +74,9 @@ def plot_surface(
     finite = np.isfinite(values)
     if not finite.any():
         raise EstError("the surface has no finite values to plot")
+    if surface.is_fes and surface.metadata.get("geometric"):
+        # F^G's zero depends on the arbitrary length scale lambda: show it from its minimum
+        values = values - values[finite].min()
     value_label = _value_label(surface, unit_label)
 
     if surface.grid.ndim == 1:
@@ -190,7 +193,8 @@ def draw_path(ax: Axes, path: object, names: Sequence[str]) -> None:
 
 def _value_label(surface: Surface, unit_label: str) -> str:
     if surface.is_fes:
-        return f"F ({unit_label})" if unit_label else "F"
+        name = "F$^G$" if surface.metadata.get("geometric") else "F"
+        return f"{name} ({unit_label})" if unit_label else name
     return surface.quantity
 
 

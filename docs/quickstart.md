@@ -410,7 +410,12 @@ where ∇s_i is the gradient of CV i with respect to all atom positions (Å) and
 estk cv metric d0 cn -j 16 --save              # √det G on every dump frame
 estk reweight d0 cn --geometric                # also writes <run>.geometric.dat, combined.geometric.dat
 estk barrier reweight-d0-cn                    # standard and geometric barriers side by side
+estk plot surface reweight-d0-cn/combined.geometric.dat        # the geometric map
+estk plot surface reweight-d0-cn/combined.dat reweight-d0-cn/combined.geometric.dat   # side by side
 ```
+
+The plot shows F^G from its minimum. Its zero depends on λ and has no meaning; only
+differences such as the barrier do.
 
 - **`cv metric`.**
   - It recomputes d0 and cn from the dumps, using the definitions in the simulation's own

@@ -199,3 +199,18 @@ def test_lowest_pass_by_hand():
     assert lowest_pass(Surface(grid, values), (0.0, 0.0), (4.0, 0.0)) == (3.0, (3.0, 1.0))
     values[:, 1] = 8.0  # the middle column closed: along y = 2
     assert lowest_pass(Surface(grid, values), (0.0, 0.0), (4.0, 0.0))[0] == 7.0
+
+
+def test_geometric_surface_is_plotted_from_its_minimum():
+    from estk.grid import Grid
+    from estk.plotting import plot_surface
+    from estk.surface import Surface
+
+    grid = Grid(("x", "y"), (0.0, 0.0), (1.0, 1.0), (21, 21))
+    x, y = grid.mesh()
+    values = 10 * ((x - 0.5) ** 2 + (y - 0.5) ** 2) - 3.0
+    surface = Surface(grid, values, metadata={"kbt": 2.5, "geometric": True})
+    ax = plot_surface(surface)
+    lo, _ = ax.collections[0].get_clim()
+    assert lo == 0.0
+    assert ax.figure.axes[-1].get_ylabel().startswith("F$^G$")
