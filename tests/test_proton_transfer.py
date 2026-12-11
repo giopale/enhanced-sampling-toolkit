@@ -110,6 +110,34 @@ def test_indirect_geometry():
     assert pt.last_chain == (1, 2, 3, 4, 5)
 
 
+def test_chain_transitions():
+    far = (5, 15, 5)
+
+    def frame(h, o3=(7.6, 5, 5), o4=far):
+        # O1 (type 1) - H2 ... O3 or O4 (type 2)
+        return frame_of([("O", (5, 5, 5)), ("H", (h, 5, 5)), ("O", o3), ("O", o4)])
+
+    pt = ProtonTransfer(kind="direct", type1=[1], type2=[3, 4], type_map=TYPES)
+    frames = [
+        frame(6.0),  # chain 1-2-3, delta = -0.6
+        frame(6.2),  # the same, delta = -0.2
+        frame(6.7),  # H past the midpoint: 3-2-1, the same atoms, delta = +0.8 (continuous)
+        frame(6.0, o3=(9.0, 5, 5), o4=(7.6, 5.5, 5)),  # O3 out of reach: 1-2-4, delta < 0
+        frame(6.0, o3=(9.0, 5, 5)),  # no acceptor in reach: undefined
+        frame(6.7),  # 3-2-1 again, delta > 0
+        frame(6.2),  # 1-2-3, delta < 0
+    ]
+    deltas = [pt.evaluate_frame(f)["direct-delta-pt"] for f in frames]
+    assert deltas[1] < 0 < deltas[2] and deltas[3] < 0 and np.isnan(deltas[4])
+    t = pt.transitions()
+    assert (t.frames, t.undefined, t.switches, t.lost, t.found) == (7, 1, 1, 1, 1)
+    assert t.across_same_chain == 2  # frames 1 -> 2 and 5 -> 6
+    assert t.across_by_switch == 1  # frame 2 -> 3: +0.8 on one chain, < 0 on the other
+    assert t.across_through_undefined == 1  # frame 3 -> (4) -> 5
+    pt.start_trajectory()
+    assert pt.transitions().frames == 0
+
+
 def test_errors():
     with pytest.raises(EstError, match="direct or indirect"):
         ProtonTransfer(kind="both", type1=[1], type2=[2])
@@ -145,6 +173,7 @@ def test_command(tmp_path, monkeypatch):
         "--save",
     ])  # fmt: skip
     assert result.exit_code == 0, result.output
+    assert "chosen chain between consecutive frames" in result.output
     written = tmp_path / "a" / "cv_analysis"
     assert sorted(p.name for p in written.iterdir()) == ["CV-indirect-A", "CV-indirect-liquid"]
     assert (written / "CV-indirect-A").read_text().startswith(

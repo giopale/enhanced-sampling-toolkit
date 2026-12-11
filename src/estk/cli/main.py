@@ -1920,6 +1920,7 @@ def cv_proton_transfer(
         table.add_row(item.run, walker, str(item.frames), f"{item.first_step} – {item.last_step}",
                       os.path.relpath(item.path, config.runs_root))  # fmt: skip
     console.print(table)
+    _print_chain_transitions(written, every)
     sources = {v: program.file for program in programs for v in program.values}
     if save:
         set_cv_values(config.path, "source", sources)  # type: ignore[arg-type]
@@ -1927,6 +1928,41 @@ def cv_proton_transfer(
     else:
         console.print(f"to use {', '.join(sources)}: --save, or cv.<name>.source in "
                       f"{CONFIG_FILENAME}", style="dim")  # fmt: skip
+
+
+def _print_chain_transitions(written: list[Any], every: int) -> None:
+    """How often the proton-transfer chain changes between consecutive frames, and how
+    delta = 0 is crossed: continuously, by a change of chain, or through undefined frames."""
+    table = Table("run", "CV", "undefined", "switches", "δ=0 same", "δ=0 switch", "δ=0 gap",
+                  title="chosen chain between consecutive frames")  # fmt: skip
+    for item in written:
+        t = item.transitions
+        if t is None or not t.frames:
+            continue
+        run = item.run if item.walker is None else f"{item.run}.{item.walker}"
+        table.add_row(
+            run, Path(item.path).name.removeprefix("CV-"), f"{t.undefined / t.frames:.0%}",
+            f"{t.switches / max(t.frames - 1, 1):.0%}", str(t.across_same_chain),
+            _highlight(t.across_by_switch, t.across_same_chain),
+            _highlight(t.across_through_undefined, t.across_same_chain),
+        )  # fmt: skip
+    if not table.rows:
+        return
+    console.print(table)
+    console.print(
+        "undefined: frames without a chain; switches: frame pairs whose chain changed (a chain "
+        "is its atoms: D-H-A becoming A-H-D is the same chain). Sign changes of δ: on the same "
+        "chain (continuous), by a switch, or across a gap of undefined frames. The last two are "
+        "jumps across δ = 0, not flux through it: the geometric FES assumes smooth CVs"
+        + (f". With --every {every} the frames are {every} dump frames apart" if every > 1
+           else ""),
+        style="dim",
+    )  # fmt: skip
+
+
+def _highlight(count: int, reference: int) -> str:
+    """The count, in yellow when it is at least a tenth of the continuous crossings."""
+    return f"[yellow]{count}[/yellow]" if count and count >= 0.1 * max(reference, 1) else str(count)
 
 
 check_app = typer.Typer(help="Checks of the simulations.", no_args_is_help=True)

@@ -393,6 +393,20 @@ estk cv proton-transfer --kind indirect --donor pt_type1 --acceptor site_A \
 - **The liquid site differs from the old code.** For indirect transfer to the liquid,
   ECToolkits sometimes uses the donor itself as the "bridge", by a numerical accident.
   `--ectoolkits-compat` reproduces that, to compare with old files.
+- **How δ = 0 is crossed.** After the files, a table shows what the chosen chain does
+  between consecutive frames:
+  - `undefined`: frames without a chain.
+  - `switches`: frame pairs whose chain changed. A chain is its set of atoms, so D–H–A
+    becoming A–H–D as the proton passes the midpoint is the same chain.
+  - `δ=0 same`: sign changes of δ on the same chain, which are continuous, real crossings.
+  - `δ=0 switch`: sign changes from switching to another chain.
+  - `δ=0 gap`: sign changes across undefined frames. For indirect transfer that is typically
+    a stepwise transfer, whose H₃O⁺ intermediate has no chain.
+
+  The last two are jumps across δ = 0, not crossings through it. Counts of at least a tenth
+  of the continuous crossings are shown in yellow. When they are common, the barrier at
+  δ = 0, standard or geometric, doesn't describe the transfer well. `--every n` skips frames,
+  which makes all changes more frequent.
 
 ### Barriers that don't depend on the choice of CVs (geometric free energy)
 

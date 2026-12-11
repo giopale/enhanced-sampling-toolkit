@@ -44,6 +44,35 @@ HBOND_ANGLE = 30.0  # degrees
 
 
 @dataclass
+class ChainTransitions:
+    """What the chosen chain did between consecutive frames of one trajectory.
+
+    A chain is its set of atoms, so the same transfer seen from the other side (D-H-A becoming
+    A-H-D when H passes the midpoint) is the same chain: there delta goes through 0 smoothly.
+    ``across_*`` count sign changes of delta (crossings of the dividing surface delta = 0):
+
+    - ``across_same_chain``: continuous, the same atoms (a real crossing);
+    - ``across_by_switch``: delta jumped from one chain to another of opposite sign (a crossing
+      that is only a change of chain);
+    - ``across_through_undefined``: undefined frames in between, opposite signs on either side
+      (e.g. a stepwise indirect transfer, whose intermediate has no chain).
+    """
+
+    frames: int = 0
+    undefined: int = 0  # frames without any chain (delta, d = NaN)
+    switches: int = 0  # defined -> defined with a different chain
+    lost: int = 0  # defined -> undefined
+    found: int = 0  # undefined -> defined (after a defined frame)
+    across_same_chain: int = 0
+    across_by_switch: int = 0
+    across_through_undefined: int = 0
+
+    def __add__(self, other: ChainTransitions) -> ChainTransitions:
+        return ChainTransitions(**{k: getattr(self, k) + getattr(other, k)
+                                   for k in self.__dataclass_fields__})  # fmt: skip
+
+
+@dataclass
 class ProtonTransfer:
     """One proton-transfer CV pair (delta, d), evaluated on dump frames."""
 
@@ -66,6 +95,7 @@ class ProtonTransfer:
             raise EstError("indirect proton transfer needs the bridge water oxygens")
         self._elements: tuple[np.ndarray, np.ndarray] | None = None
         self.last_chain: tuple[int, ...] | None = None  # the chain chosen in the last frame
+        self.start_trajectory()
 
     @property
     def values(self) -> list[str]:
@@ -81,9 +111,47 @@ class ProtonTransfer:
 
     def evaluate_frame(self, frame: Frame) -> dict[str, float]:
         delta, d = self.evaluate(frame)
+        self._track(delta)
         return dict(zip(self.values, (delta, d), strict=True))
 
+    # --- what happens between consecutive frames (see ChainTransitions) ----------------------
+
+    def start_trajectory(self) -> None:
+        """Forget the previous frame: the next frame starts a new trajectory."""
+        self._transitions = ChainTransitions()
+        self._previous: tuple[frozenset[int], float] | None = None  # last defined frame
+        self._gap = False  # undefined frames since the last defined one
+
+    def transitions(self) -> ChainTransitions:
+        """What happened between consecutive frames since ``start_trajectory``."""
+        return self._transitions
+
+    def _track(self, delta: float) -> None:
+        t = self._transitions
+        t.frames += 1
+        if self.last_chain is None:
+            t.undefined += 1
+            if self._previous is not None and not self._gap:
+                t.lost += 1
+            self._gap = True
+            return
+        chain = frozenset(self.last_chain)  # a reversed chain (same atoms) is the same chain
+        if self._previous is not None:
+            before, delta_before = self._previous
+            crosses = np.sign(delta) != np.sign(delta_before) and delta * delta_before != 0
+            if self._gap:
+                t.found += 1
+                t.across_through_undefined += int(crosses)
+            elif chain == before:
+                t.across_same_chain += int(crosses)
+            else:
+                t.switches += 1
+                t.across_by_switch += int(crosses)
+        self._previous = (chain, delta)
+        self._gap = False
+
     def evaluate(self, frame: Frame) -> tuple[float, float]:
+        self.last_chain = None
         oxygens, hydrogens = self._oxygen_hydrogen(frame)
         ids, r, box = frame.ids, frame.positions, frame.box
         row = {int(i): k for k, i in enumerate(ids)}

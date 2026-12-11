@@ -20,7 +20,7 @@ import numpy as np
 
 from estk.cv.builtin import CVProgram
 from estk.cv.metric import Metric
-from estk.cv.proton_transfer import ProtonTransfer
+from estk.cv.proton_transfer import ChainTransitions, ProtonTransfer
 from estk.errors import EstError
 from estk.io.lammpstrj import Frame, iter_frames
 from estk.io.plumed import walker_file
@@ -34,7 +34,14 @@ log = get_logger(__name__)
 
 Program = CVProgram | ProtonTransfer | Metric
 
-__all__ = ["CVProgram", "ComputedFile", "Metric", "ProtonTransfer", "compute_cvs"]
+__all__ = [
+    "CVProgram",
+    "ChainTransitions",
+    "ComputedFile",
+    "Metric",
+    "ProtonTransfer",
+    "compute_cvs",
+]
 
 
 @dataclass
@@ -45,6 +52,7 @@ class ComputedFile:
     frames: int
     first_step: int | None
     last_step: int | None
+    transitions: ChainTransitions | None = None  # proton-transfer CVs: chain changes
 
 
 def compute_cvs(
@@ -96,11 +104,13 @@ def compute_cvs(
         with ProcessPoolExecutor(max_workers=jobs) as pool:
             pending = list(submit(pool))
             for name, walker, outputs, future in pending:
-                frames, first, last = future.result()
-                results += [ComputedFile(name, walker, o, frames, first, last) for o in outputs]
+                frames, first, last, chains = future.result()
+                results += [ComputedFile(name, walker, o, frames, first, last, c)
+                            for o, c in zip(outputs, chains, strict=True)]  # fmt: skip
     else:
-        for name, walker, outputs, (frames, first, last) in submit(None):
-            results += [ComputedFile(name, walker, o, frames, first, last) for o in outputs]
+        for name, walker, outputs, (frames, first, last, chains) in submit(None):
+            results += [ComputedFile(name, walker, o, frames, first, last, c)
+                        for o, c in zip(outputs, chains, strict=True)]  # fmt: skip
     return results
 
 
@@ -110,13 +120,16 @@ def _compute(
     outputs: list[Path],
     time_per_step: float,
     every: int,
-) -> tuple[int, int | None, int | None]:
+) -> tuple[int, int | None, int | None, list[ChainTransitions | None]]:
     # read only the atoms needed when there is one program that names them; else all atoms
     single = programs[0] if len(programs) == 1 and programs[0].atoms is not None else None
     columns = sorted({c for program in programs for c in program.columns})
     names = [n for program in programs for n in program.values]
     rows: list[list[float]] = []
     steps: list[int] = []
+    for program in programs:
+        if isinstance(program, ProtonTransfer):
+            program.start_trajectory()
     for k, frame in enumerate(iter_frames(source, single.atoms if single else None, columns)):
         if k % every:
             continue
@@ -136,7 +149,12 @@ def _compute(
             np.savetxt(f, table[keep][:, index], fmt="%.10g",
                        header=f"FIELDS time {' '.join(p.args)}", comments="#! ")  # fmt: skip
     log.info("%s: %d frames, steps %d to %d", source.name, len(rows), steps[0], steps[-1])
-    return len(rows), steps[0], steps[-1]
+    chains = [
+        program.transitions() if isinstance(program, ProtonTransfer) else None
+        for program in programs
+        for _ in program.prints
+    ]
+    return len(rows), steps[0], steps[-1], chains
 
 
 def _subset(frame: Frame, atoms: np.ndarray | None) -> Frame:
