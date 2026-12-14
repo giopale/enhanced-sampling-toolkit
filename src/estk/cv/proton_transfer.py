@@ -13,6 +13,26 @@ For a pair of oxygen sets (type 1, e.g. an adsorbed O; type 2, e.g. a surface si
    delta negated if a type 2 oxygen donates (so delta < 0: the proton is on the type 1 side,
    > 0: on the type 2 side). Without any chain both are NaN.
 
+For ``indirect`` a third value, the hop asymmetry Delta = (delta_1 - delta_2) / 2 of the chosen
+chain (delta_k of hop k), tells apart chains with the same delta: about 0 when both protons are
+halfway or on their donors (concerted), about +0.8 Å when both sit on the bridge (an H3O+
+bridge), about -0.8 Å when neither does (an OH- bridge). It is the same for a chain and its
+reverse.
+
+``ionic_bridge=True`` (``indirect`` only) also builds the chains of a stepwise transfer through
+a charged bridge, which step 2 misses because a proton has already moved:
+
+- H3O+ bridge (the bridge water owns 3 H): D ... H1 - W - H2 ... A with H1 owned by W, H-bonded
+  back to D;
+- OH- bridge (the bridge water owns 1 H): D - H1 ... W ... H2 - A with H2 owned by A, H-bonded
+  back to W.
+
+For such a hop the angle is measured at the oxygen that owns the H (the hop's acceptor). The H
+counts assume the bridges are waters. A stepwise transfer then goes continuously through
+delta = 0 on the same atoms (the intermediate at delta ~ 0, Delta ~ +-0.8 Å) instead of through
+undefined frames. A hydroxide or hydronium already in the liquid next to the sites looks like
+such an intermediate.
+
 Bridges and acceptors farther than 3.5 Å never pass step 3, so they are left out before
 building the chains; the chains keep ECToolkits' order, so ties are resolved the same way.
 Distances use the minimum image. Atom numbers are LAMMPS ids (1-based).
@@ -84,6 +104,7 @@ class ProtonTransfer:
     file: str = "CV-pt"
     type_map: Mapping[int, str] = field(default_factory=dict)  # LAMMPS type -> element
     ectoolkits_compat: bool = False  # also accept bridges equal to the donor (see above)
+    ionic_bridge: bool = False  # also chains through an H3O+ or OH- bridge (see above)
     atoms: None = None  # every atom is needed (the H-O pairing uses all of them)
 
     def __post_init__(self) -> None:
@@ -93,13 +114,19 @@ class ProtonTransfer:
             raise EstError("proton transfer needs donor and acceptor atoms")
         if self.kind == "indirect" and not self.water:
             raise EstError("indirect proton transfer needs the bridge water oxygens")
+        if self.ionic_bridge and self.kind != "indirect":
+            raise EstError("an ionic bridge needs kind indirect")
         self._elements: tuple[np.ndarray, np.ndarray] | None = None
         self.last_chain: tuple[int, ...] | None = None  # the chain chosen in the last frame
+        self.last_asymmetry = np.nan  # Delta of that chain (indirect)
         self.start_trajectory()
 
     @property
     def values(self) -> list[str]:
-        return [f"{self.kind}-delta-{self.name}", f"{self.kind}-d-{self.name}"]
+        names = [f"{self.kind}-delta-{self.name}", f"{self.kind}-d-{self.name}"]
+        if self.kind == "indirect":
+            names.append(f"{self.kind}-asym-{self.name}")
+        return names
 
     @property
     def prints(self) -> list[Print]:
@@ -112,7 +139,8 @@ class ProtonTransfer:
     def evaluate_frame(self, frame: Frame) -> dict[str, float]:
         delta, d = self.evaluate(frame)
         self._track(delta)
-        return dict(zip(self.values, (delta, d), strict=True))
+        found = (delta, d, self.last_asymmetry) if self.kind == "indirect" else (delta, d)
+        return dict(zip(self.values, found, strict=True))
 
     # --- what happens between consecutive frames (see ChainTransitions) ----------------------
 
@@ -151,7 +179,10 @@ class ProtonTransfer:
         self._gap = False
 
     def evaluate(self, frame: Frame) -> tuple[float, float]:
+        """(delta, d) of the chosen chain; its atoms go to ``last_chain`` and, for
+        ``indirect``, its hop asymmetry Delta to ``last_asymmetry``."""
         self.last_chain = None
+        self.last_asymmetry = np.nan
         oxygens, hydrogens = self._oxygen_hydrogen(frame)
         ids, r, box = frame.ids, frame.positions, frame.box
         row = {int(i): k for k, i in enumerate(ids)}
@@ -181,14 +212,17 @@ class ProtonTransfer:
             within = close[slot[a]]
             return [o for o in others if within[slot[o]]]
 
-        # 2. candidate chains, in ECToolkits' order: type1 -> type2, then type2 -> type1
+        # 2. candidate chains, in ECToolkits' order: type1 -> type2, then type2 -> type1. With
+        # each chain, which oxygen owns the H of each hop: 0 its donor, 1 its acceptor.
         chains = []
+        owners = []
         for donors, acceptors in ((t1, t2), (t2, t1)):
             for donor in donors:
                 if self.kind == "direct":
                     for acceptor in near(donor, acceptors):
                         for h in bonded.get(donor, []):
                             chains.append((donor, h, acceptor))
+                            owners.append((0,))
                 else:
                     others = water if self.ectoolkits_compat else [w for w in water if w != donor]
                     bridges = near(donor, others)
@@ -199,14 +233,30 @@ class ProtonTransfer:
                         for bridge in bridges:
                             if acceptor not in reach[bridge]:
                                 continue
+                            on_bridge = bonded.get(bridge, [])
                             for h1 in bonded.get(donor, []):
-                                for h2 in bonded.get(bridge, []):
+                                for h2 in on_bridge:
                                     chains.append((donor, h1, bridge, h2, acceptor))
+                                    owners.append((0, 0))
+                            if not self.ionic_bridge or bridge in (donor, acceptor):
+                                continue
+                            if len(on_bridge) >= 3:  # H3O+: H1 has gone to the bridge
+                                for h1 in on_bridge:
+                                    for h2 in on_bridge:
+                                        if h2 != h1:
+                                            chains.append((donor, h1, bridge, h2, acceptor))
+                                            owners.append((1, 0))
+                            elif len(on_bridge) <= 1:  # OH-: H2 has gone to the acceptor
+                                for h1 in bonded.get(donor, []):
+                                    for h2 in bonded.get(acceptor, []):
+                                        chains.append((donor, h1, bridge, h2, acceptor))
+                                        owners.append((0, 1))
         if not chains:
             return np.nan, np.nan
 
         # 3.-4. hydrogen bonds, delta and d
         c = np.array(chains)
+        by_acceptor = np.array(owners, dtype=bool)  # the H of the hop owned by its acceptor
         hops = (c.shape[1] - 1) // 2
         ok = np.ones(len(c), dtype=bool)
         deltas, distances = [], []
@@ -220,8 +270,12 @@ class ProtonTransfer:
             # the angle as MDAnalysis computes it, atan2(|u x v|, u . v); for a hop of length 0
             # (only in ECToolkits-compatible chains) its signed-zero result: 180° if all
             # components of the donor-H vector are negative, else 0°
-            cross = np.linalg.norm(np.cross(to_acceptor, to_h), axis=1)
-            angle = np.degrees(np.arctan2(cross, np.einsum("ik,ik->i", to_acceptor, to_h)))
+            # the angle at the oxygen that owns the H: the donor, or the acceptor (ionic bridge)
+            mine = by_acceptor[:, k]
+            axis = np.where(mine[:, None], -to_acceptor, to_acceptor)
+            arm = np.where(mine[:, None], from_acceptor_to_h, to_h)
+            cross = np.linalg.norm(np.cross(axis, arm), axis=1)
+            angle = np.degrees(np.arctan2(cross, np.einsum("ik,ik->i", axis, arm)))
             zero = d_oo == 0
             angle[zero] = np.where(np.all(to_h[zero] < 0, axis=1), 180.0, 0.0)
             ok &= (d_oo < HBOND_DISTANCE) & (angle <= HBOND_ANGLE)
@@ -233,6 +287,8 @@ class ProtonTransfer:
         d = np.mean(distances, axis=0)[ok]
         best = int(np.argmin(np.abs(delta)))
         self.last_chain = tuple(int(ids[k]) for k in c[ok][best])  # atom ids, donor first
+        if hops == 2:  # the same for a chain and its reverse: no sign convention
+            self.last_asymmetry = float((deltas[0][ok][best] - deltas[1][ok][best]) / 2)
         sign = -1.0 if int(c[ok][best, 0]) in type2_rows else 1.0
         return float(sign * delta[best]), float(d[best])
 

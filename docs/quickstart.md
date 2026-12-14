@@ -385,7 +385,25 @@ estk cv proton-transfer --kind indirect --donor pt_type1 --acceptor site_A \
 ```
 
 - **Output.** Each acceptor gives `<kind>-delta-<site>` and `<kind>-d-<site>`, e.g.
-  `direct-delta-A`, in `cv_analysis/CV-<kind>-<site>` (per walker `.<i>`).
+  `direct-delta-A`, in `cv_analysis/CV-<kind>-<site>` (per walker `.<i>`). Indirect also
+  gives `indirect-asym-<site>`, described below.
+- **Hop asymmetry Δ (indirect).** Δ = (δ₁ − δ₂)/2 over the two hops of the chosen chain
+  tells apart chains with the same δ:
+  - about 0 for a concerted transfer, at its transition state as well as at its ends;
+  - about +0.8 Å when both protons sit on the bridge (H₃O⁺);
+  - about −0.8 Å when neither does (OH⁻).
+
+  It doesn't depend on which way the chain is read. F(δ, Δ) shows which mechanism the
+  transfer takes.
+- **Stepwise transfers: `--ionic-bridge`.** Without it, the intermediate of a stepwise
+  transfer has no chain, so δ is NaN there. With it, two more kinds of chain count:
+  - H₃O⁺: the bridge owns 3 H, one of them H-bonded back to the donor;
+  - OH⁻: the bridge owns 1 H, and the acceptor's H is H-bonded back to the bridge.
+
+  δ then passes through the intermediate at about 0 on the same atoms, with Δ ≈ ±0.8 Å.
+  - The H counts assume the bridges are waters.
+  - A hydronium or hydroxide already next to the sites also looks like an intermediate.
+  - More chains per frame can mean more switches; check the table below.
 - **Sign of δ.** δ < 0 when the proton sits on the donor (type 1) side, δ > 0 on the
   acceptor side.
 - **Frames without a chain** are NaN. estk drops those frames when it loads the CV, so use
@@ -401,7 +419,8 @@ estk cv proton-transfer --kind indirect --donor pt_type1 --acceptor site_A \
   - `δ=0 same`: sign changes of δ on the same chain, which are continuous, real crossings.
   - `δ=0 switch`: sign changes from switching to another chain.
   - `δ=0 gap`: sign changes across undefined frames. For indirect transfer that is typically
-    a stepwise transfer, whose H₃O⁺ intermediate has no chain.
+    a stepwise transfer, whose H₃O⁺ or OH⁻ intermediate has no chain without
+    `--ionic-bridge`.
 
   The last two are jumps across δ = 0, not crossings through it. Counts of at least a tenth
   of the continuous crossings are shown in yellow. When they are common, the barrier at

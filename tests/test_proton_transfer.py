@@ -138,7 +138,73 @@ def test_chain_transitions():
     assert pt.transitions().frames == 0
 
 
+def bridged(h2=3.0, h4=5.6, own_h=True):
+    """O1 (type 1) ... O3 (bridge water) ... O5 (type 2) on a line, H2 between O1 and O3, H4
+    between O3 and O5; H6 on O3 points away from the line (so O3 owns 1, 2 or 3 H)."""
+    atoms = [("O", (2, 5, 5)), ("H", (h2, 5, 5)), ("O", (4.6, 5, 5)), ("H", (h4, 5, 5)),
+             ("O", (7.4, 5, 5))]  # fmt: skip
+    if own_h:
+        atoms.append(("H", (4.6, 6.0, 5)))
+    return frame_of(atoms)
+
+
+def indirect(**kw):
+    return ProtonTransfer(kind="indirect", type1=[1], type2=[5], water=[3], type_map=TYPES, **kw)
+
+
+def test_hop_asymmetry():
+    pt = indirect()
+    values = pt.evaluate_frame(bridged())
+    assert list(values) == ["indirect-delta-pt", "indirect-d-pt", "indirect-asym-pt"]
+    assert values["indirect-delta-pt"] == pytest.approx(((1.0 - 1.6) + (1.0 - 1.8)) / 2)
+    assert values["indirect-asym-pt"] == pytest.approx(((1.0 - 1.6) - (1.0 - 1.8)) / 2)
+    # the same atoms after both protons moved: the reverse chain, the same asymmetry formula
+    after = pt.evaluate_frame(bridged(h2=3.6, h4=6.4))
+    assert pt.last_chain == (5, 4, 3, 2, 1)
+    assert after["indirect-delta-pt"] == pytest.approx(-((1.0 - 1.8) + (1.0 - 1.6)) / 2)
+    assert after["indirect-asym-pt"] == pytest.approx((1.6 + 1.0 - 1.0 - 1.8) / 2)
+    assert "direct-asym-pt" not in direct().evaluate_frame(bridged())
+
+
+def test_stepwise_transfer_through_hydronium():
+    path = [bridged(), bridged(h2=3.6), bridged(h2=3.6, h4=6.4)]  # O3 owns 2, 3, 2 H
+    plain = indirect()
+    assert np.isnan([plain.evaluate_frame(f)["indirect-delta-pt"] for f in path][1])
+    pt = indirect(ionic_bridge=True)
+    found = [pt.evaluate_frame(f) for f in path]
+    deltas = [v["indirect-delta-pt"] for v in found]
+    # the intermediate: H2 on the bridge (1.6 from O1, 1.0 from O3), H4 still on it
+    assert deltas[1] == pytest.approx(((1.6 - 1.0) + (1.0 - 1.8)) / 2)
+    assert found[1]["indirect-asym-pt"] == pytest.approx(((1.6 - 1.0) - (1.0 - 1.8)) / 2)
+    assert deltas[0] < deltas[1] < deltas[2] and deltas[0] < 0 < deltas[2]
+    t = pt.transitions()
+    assert (t.undefined, t.switches, t.across_same_chain) == (0, 0, 1)
+    # the steps the ionic bridge does not change: the same as without it
+    assert deltas[0] == pytest.approx(indirect().evaluate(path[0])[0])
+    assert deltas[2] == pytest.approx(indirect().evaluate(path[2])[0])
+
+
+def test_stepwise_transfer_through_hydroxide():
+    # O3 owns only H6; H4 has gone to O5 (1.0 from it) and points back to O3
+    frame = bridged(h4=6.4)
+    assert np.isnan(indirect().evaluate(frame)).all()
+    pt = indirect(ionic_bridge=True)
+    values = pt.evaluate_frame(frame)
+    assert pt.last_chain == (1, 2, 3, 4, 5)
+    assert values["indirect-delta-pt"] == pytest.approx(((1.0 - 1.6) + (1.8 - 1.0)) / 2)
+    assert values["indirect-asym-pt"] == pytest.approx(((1.0 - 1.6) - (1.8 - 1.0)) / 2)
+
+
+def test_ionic_bridge_ignores_a_neutral_double_donor():
+    # O3 owns H2 and H4, pointing at O1 and O5; O1's own H points away: no transfer under way
+    atoms = [("O", (2, 5, 5)), ("H", (3.6, 5, 5)), ("O", (4.6, 5, 5)), ("H", (5.6, 5, 5)),
+             ("O", (7.4, 5, 5)), ("H", (2, 6.0, 5))]  # fmt: skip
+    assert np.isnan(indirect(ionic_bridge=True).evaluate(frame_of(atoms))).all()
+
+
 def test_errors():
+    with pytest.raises(EstError, match="kind indirect"):
+        ProtonTransfer(kind="direct", type1=[1], type2=[2], ionic_bridge=True)
     with pytest.raises(EstError, match="direct or indirect"):
         ProtonTransfer(kind="both", type1=[1], type2=[2])
     with pytest.raises(EstError, match="bridge water"):
@@ -177,7 +243,7 @@ def test_command(tmp_path, monkeypatch):
     written = tmp_path / "a" / "cv_analysis"
     assert sorted(p.name for p in written.iterdir()) == ["CV-indirect-A", "CV-indirect-liquid"]
     assert (written / "CV-indirect-A").read_text().startswith(
-        "#! FIELDS time indirect-delta-A indirect-d-A\n"
+        "#! FIELDS time indirect-delta-A indirect-d-A indirect-asym-A\n"
     )  # fmt: skip
     config = load_config(tmp_path / "estk.yaml")
     assert config.cv["indirect-delta-liquid"].source == "cv_analysis/CV-indirect-liquid"

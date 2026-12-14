@@ -1915,9 +1915,19 @@ def cv_proton_transfer(
             "(to compare with old CV files; see the docs).",
         ),
     ] = False,
+    ionic_bridge: Annotated[
+        bool,
+        typer.Option(
+            "--ionic-bridge",
+            help="Indirect: also follow a stepwise transfer through an H3O+ or OH- bridge "
+            "(delta stays defined in the intermediate).",
+        ),
+    ] = False,
 ) -> None:
     """Proton-transfer CVs (delta, d) between donor and acceptor oxygens, as ECToolkits'
-    ProtonTransferCV, from each run's dump. Writes <kind>-delta-<site> and <kind>-d-<site>."""
+    ProtonTransferCV, from each run's dump. Writes <kind>-delta-<site> and <kind>-d-<site>,
+    and for indirect also <kind>-asym-<site>, the hop asymmetry (about +0.8 A with both protons
+    on the bridge, -0.8 A with neither, 0 for a concerted transfer)."""
     from estk.config import set_cv_values
     from estk.cv import ProtonTransfer, compute_cvs
     from estk.project import Project
@@ -1947,7 +1957,7 @@ def cv_proton_transfer(
             kind=kind, type1=atoms(donor, "donor"), type2=atoms(site, "acceptor"),
             water=atoms(water, "water") if water else [], name=name,
             file=f"{output_dir}/CV-{kind}-{name}", type_map=config.atoms.type_map,
-            ectoolkits_compat=ectoolkits_compat,
+            ectoolkits_compat=ectoolkits_compat, ionic_bridge=ionic_bridge,
         ))  # fmt: skip
     if not config.atoms.type_map:
         log.info("no atoms.type_map in %s: O and H come from the dump's element column",
