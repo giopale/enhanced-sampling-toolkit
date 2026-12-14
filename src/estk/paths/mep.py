@@ -241,7 +241,13 @@ def minimum_energy_path(
         fixed_ends=fixed_ends,
     )
     if not result.converged:
-        log.warning("the string did not converge in %d steps", max_steps)
+        label = "F^G" if surface.metadata.get("geometric") else "F"
+        last = result.history[-1] if result.history else float("nan")
+        tol = max(images**-4.0, 1e-10)
+        log.warning(
+            "the string on %s did not converge in %d steps (last rms step %.2g, tolerance "
+            "%.2g with %d images)", label, max_steps, last, tol, images,
+        )  # fmt: skip
 
     points = result.points
     energies = evaluate(surface, points)
