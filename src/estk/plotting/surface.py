@@ -38,7 +38,7 @@ def plot_surface(
     vmax: float | None = None,
     contour_step: float | None = None,
     levels: Sequence[float] | None = None,
-    contour_labels: str = "some",
+    contour_labels: str | Sequence[float] = "some",
     labels: Mapping[str, str] | None = None,
     colorbar: bool = True,
     title: str | None = None,
@@ -54,7 +54,8 @@ def plot_surface(
     band if the surface has one.
 
     ``contour_labels``: write the value on ``"all"`` contour lines, on every other one
-    (``"some"``, default) or on ``"none"``.
+    (``"some"``, default), on ``"none"``, or only on the lines at the given values (e.g.
+    ``[2, 6]``, in the display units; each must be one of the contour levels).
 
     ``units`` converts free energies for display (``"kJ/mol"``, ``"eV"``, ``"kT"``, ...).
     ``vmax`` defaults to 20 kT (free energies) or the data range (properties). ``cmap``: a
@@ -111,7 +112,7 @@ def plot_surfaces(
     vmax: float | None = None,
     contour_step: float | None = None,
     levels: Sequence[float] | None = None,
-    contour_labels: str = "some",
+    contour_labels: str | Sequence[float] = "some",
     labels: Mapping[str, str] | None = None,
     cmap: str | Colormap | None = None,
 ) -> Figure:
@@ -228,7 +229,7 @@ def _plot_map_2d(
     lo: float,
     hi: float,
     contour_step: float | Sequence[float] | None,
-    contour_labels: str,
+    contour_labels: str | Sequence[float],
     labels: Mapping[str, str] | None,
     cmap: str | Colormap | None = None,
 ) -> None:
@@ -277,13 +278,31 @@ def _plot_profile_1d(
     ax.set_xlim(x[0], x[-1])
 
 
-def _label_contours(ax: Axes, contours: object, lines: np.ndarray, which: str) -> None:
-    """Write the level on the contour lines: all, every other one (some) or none."""
-    if which not in ("all", "some", "none"):
-        raise EstError(f"contour labels: choose all, some or none, not '{which}'")
-    if which == "none":
-        return
-    chosen = lines[1:] if which == "all" else lines[2::2]  # the lowest level is just a point
+def _label_contours(
+    ax: Axes, contours: object, lines: np.ndarray, which: str | Sequence[float]
+) -> None:
+    """Write the level on the contour lines: all, every other one (some), none, or the lines at
+    the given values."""
+    if isinstance(which, str):
+        if which not in ("all", "some", "none"):
+            raise EstError(
+                f"contour labels: choose all, some, none or a list of levels, not '{which}'"
+            )
+        if which == "none":
+            return
+        chosen = lines[1:] if which == "all" else lines[2::2]  # the lowest level is just a point
+    else:
+        chosen = np.asarray(which, dtype=float).ravel()
+        scale = float(np.ptp(lines)) if len(lines) > 1 else 1.0
+        tolerance = 1e-6 * (scale or 1.0)
+        missing = [v for v in chosen if not np.any(np.abs(lines - v) <= tolerance)]
+        if missing:
+            shown = ", ".join(f"{v:g}" for v in lines)
+            raise EstError(
+                f"contour labels: {', '.join(f'{v:g}' for v in missing)} not among the contour "
+                f"levels ({shown})"
+            )
+        chosen = np.array([lines[np.argmin(np.abs(lines - v))] for v in chosen])
     if len(chosen) == 0:
         return
     decimals = max(0, -int(np.floor(np.log10(np.min(np.diff(lines)))))) if len(lines) > 1 else 2

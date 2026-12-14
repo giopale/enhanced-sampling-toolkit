@@ -163,6 +163,10 @@ def test_contour_labels(surface):
     assert len(plot_surface(surface, vmax=10.0, contour_step=2.0, contour_labels="none").texts) == 0
     with pytest.raises(EstError, match="contour labels"):
         plot_surface(surface, contour_labels="few")
+    chosen = plot_surface(surface, vmax=10.0, contour_step=2.0, contour_labels=[2, 6])
+    assert chosen.texts and {t.get_text() for t in chosen.texts} <= {"2", "6"}
+    with pytest.raises(EstError, match="not among the contour levels"):
+        plot_surface(surface, vmax=10.0, contour_step=2.0, contour_labels=[3])
 
 
 def test_explicit_levels(surface, workdir):
@@ -178,6 +182,14 @@ def test_explicit_levels(surface, workdir):
     )
     assert result.exit_code == 0, result.output
     assert runner.invoke(app, ["plot", "surface", "s.dat", "--levels", "0,a"]).exit_code == 1
+    chosen = ["--levels", "0,0.05,0.1,0.2", "--units", "eV", "--contour-labels", "0.1"]
+    result = runner.invoke(app, ["plot", "surface", "s.dat", *chosen])
+    assert result.exit_code == 0, result.output
+    wrong = ["--contour-labels", "0.15", "--levels", "0,0.05,0.1,0.2", "--units", "eV"]
+    result = runner.invoke(app, ["plot", "surface", "s.dat", *wrong])
+    assert result.exit_code == 1 and "not among the contour levels" in result.output
+    result = runner.invoke(app, ["plot", "surface", "s.dat", "--contour-labels", "few"])
+    assert result.exit_code == 1 and "--contour-labels" in result.output
 
 
 def test_default_units_and_style_come_from_the_project(surface, workdir, monkeypatch):

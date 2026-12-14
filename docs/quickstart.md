@@ -698,7 +698,8 @@ Options:
   `plot.units` in `estk.yaml`.
 - `--step 0.1` puts contours at fixed intervals, and `--levels 0,0.1,0.2,0.4` at given ones.
 - `--vmax` sets the top of the colour scale.
-- `--contour-labels all|some|none` controls the numbers on the contour lines.
+- `--contour-labels all|some|none` controls the numbers on the contour lines; give levels
+  (`--contour-labels 2,6,10`) to label only those lines. Each must be one of the contour levels.
 - `--cmap '#2659D8'` colours the bands from that colour (lowest F) to white; any matplotlib
   colour-map name works too (`--cmap viridis`).
 - `-o fes.pdf` sets the output; the extension sets the format, and the option can be repeated.

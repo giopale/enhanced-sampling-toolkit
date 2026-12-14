@@ -1402,7 +1402,11 @@ def plot_surface_command(
     ] = None,
     ncols: Annotated[int, typer.Option(help="Columns of small multiples.")] = 3,
     contour_labels: Annotated[
-        str, typer.Option(help="Numbers on the contour lines: all, some (default) or none.")
+        str,
+        typer.Option(
+            help="Numbers on the contour lines: all, some (default), none, or the levels to "
+            "label, e.g. 2,6,10."
+        ),
     ] = "some",
     cmap: Annotated[
         str | None,
@@ -1430,6 +1434,14 @@ def plot_surface_command(
             level_list = [float(v) for v in levels.split(",") if v.strip()]
         except ValueError:
             raise EstError(f"--levels: expected numbers like 0,0.1,0.2, got {levels!r}") from None
+    which: str | list[float] = contour_labels
+    if contour_labels not in ("all", "some", "none"):
+        try:
+            which = [float(v) for v in contour_labels.split(",") if v.strip()]
+        except ValueError:
+            raise EstError(
+                f"--contour-labels: all, some, none or levels like 2,6,10, not {contour_labels!r}"
+            ) from None
     labels = labels_from_config(load_config(_state["config"]))
     mep_path = MinimumEnergyPath.load(path) if path else None
     surfaces = {f.stem: Surface.load(f) for f in files}
@@ -1438,14 +1450,14 @@ def plot_surface_command(
         if len(surfaces) == 1:
             ax = plot_surface(
                 next(iter(surfaces.values())), path=mep_path, units=units, vmax=vmax,
-                contour_step=step, levels=level_list, contour_labels=contour_labels, labels=labels,
+                contour_step=step, levels=level_list, contour_labels=which, labels=labels,
                 cmap=cmap,
             )  # fmt: skip
             fig = ax.figure
         else:
             fig = plot_surfaces(
                 surfaces, ncols=ncols, path=mep_path, units=units, vmax=vmax, contour_step=step,
-                levels=level_list, contour_labels=contour_labels, labels=labels, cmap=cmap,
+                levels=level_list, contour_labels=which, labels=labels, cmap=cmap,
             )  # fmt: skip
         for target in targets:
             fig.savefig(target)
