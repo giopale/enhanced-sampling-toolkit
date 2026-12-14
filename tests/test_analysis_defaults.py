@@ -90,3 +90,21 @@ def test_time_scan_command_starts_at_the_configured_start(root, monkeypatch):
     result = ConvergenceResult.load(root / "scan" / "convergence.dat")
     assert result.column("value").tolist() == pytest.approx([0.15, 0.2])  # windows from 0.1 ns
     assert result.metadata["start_ns"] == 0.1
+
+
+def test_time_scan_with_given_window_ends(root, monkeypatch):
+    monkeypatch.chdir(root)
+    runner = CliRunner()
+    out = runner.invoke(app, ["convergence", "time", "d0", "cn", "--values", "0.2,0.12",
+                              "-o", "scan"])  # fmt: skip
+    assert out.exit_code == 0, out.output
+    result = ConvergenceResult.load(root / "scan" / "convergence.dat")
+    assert result.column("value").tolist() == pytest.approx([0.12, 0.2])  # sorted
+    for args, message in (
+        (["--values", "0.05,0.2"], "after the start"),  # the configured start is 0.1 ns
+        (["--values", "0.2", "--until", "0.2"], "not both"),
+        (["--values", "a"], "expected times"),
+        ([], "--until"),
+    ):
+        out = runner.invoke(app, ["convergence", "time", "d0", "cn", *args])
+        assert out.exit_code == 1 and message in out.output, out.output

@@ -1609,8 +1609,14 @@ _PATH = Annotated[Path | None, typer.Option("--path", help="Reference path (defa
 @handle_errors
 def convergence_time(
     names: Annotated[list[str], typer.Argument(help="CVs of the grid, e.g. d0 cn.")],
-    until: Annotated[float, typer.Option(help="End of the last time window, in ns.")],
+    until: Annotated[
+        float | None, typer.Option(help="End of the last time window, in ns (with --step).")
+    ] = None,
     step: Annotated[float, typer.Option(help="Spacing of the window ends, in ns.")] = 1.0,
+    values: Annotated[
+        str | None,
+        typer.Option(help="Window ends in ns, e.g. 2,4,8,16 (instead of --until and --step)."),
+    ] = None,
     start: Annotated[
         float | None,
         typer.Option(
@@ -1646,19 +1652,38 @@ def convergence_time(
     output: Annotated[Path | None, typer.Option("--output", "-o", help="Output folder.")] = None,
     select: SelectOption = None,
 ) -> None:
-    """Barrier against the length of the simulation (windows start..step, ..., start..until)."""
+    """Barrier against the length of the simulation: windows start..start+step, ...,
+    start..until, or start..t for each t in --values."""
     _state["select"] = select
-    if step <= 0 or until <= 0:
-        raise EstError("--until and --step must be positive")
     if start is None:  # the start of analysis.time in estk.yaml, if set
         window = load_config(_state["config"]).analysis.time
         start = window[0] if window is not None else None
-    first = (start or 0.0) + step
-    values = list(np.arange(first, until + step / 2, step))
-    if not values:
-        raise EstError("no time windows: --until must be after --start")
+    if values is not None:
+        if until is not None:
+            raise EstError("give either --values or --until (with --step), not both")
+        try:
+            ends = sorted({float(v) for v in values.split(",") if v.strip()})
+        except ValueError:
+            raise EstError(f"--values: expected times like 2,4,8, got {values!r}") from None
+        if not ends:
+            raise EstError("--values: give at least one window end")
+        early = [t for t in ends if t <= (start or 0.0)]
+        if early:
+            raise EstError(
+                f"--values: window ends must be after the start ({start or 0.0:g} ns), not "
+                f"{', '.join(f'{t:g}' for t in early)}"
+            )
+    else:
+        if until is None:
+            raise EstError("give the window ends with --until (and --step) or --values")
+        if step <= 0 or until <= 0:
+            raise EstError("--until and --step must be positive")
+        first = (start or 0.0) + step
+        ends = list(np.arange(first, until + step / 2, step))
+        if not ends:
+            raise EstError("no time windows: --until must be after --start")
     _convergence(
-        names, "time", values, cv=None, start=start, time=None, path=path, relax=relax,
+        names, "time", ends, cv=None, start=start, time=None, path=path, relax=relax,
         points=points, limits=limits, bandwidth=bandwidth, include_walls=include_walls,
         combine=combine, jobs=jobs, method=method, split_axis=split_axis, min_depth=min_depth,
         reverse=reverse, units=units, style=style, save_steps=save_steps, output=output,

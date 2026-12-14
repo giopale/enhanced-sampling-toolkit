@@ -720,7 +720,12 @@ estk convergence time d0 cn --until 1.0 --step 0.1 -j 4
 Each step reweights the first 0.1, 0.2, ... ns of every run and measures the barrier along
 the path of the full data. `--relax` computes a new path at each step instead, `--start 0.2`
 drops equilibration, and the band is the spread between runs. The table and the figure go to
-`convergence-d0-cn-time/`.
+`convergence-d0-cn-time/`. To choose the window ends yourself (e.g. denser at short times),
+give them in ns instead of `--until` and `--step`:
+
+```bash
+estk convergence time d0 cn --values 0.05,0.1,0.2,0.5,1.0 -j 4
+```
 
 Against the bandwidth of one CV:
 
