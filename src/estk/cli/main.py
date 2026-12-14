@@ -29,6 +29,9 @@ from estk.config import (
 from estk.errors import EstError
 from estk.logging import get_logger, setup_cli_logging
 
+# Same as estk.paths.mep.DEFAULT_IMAGES; not imported from there to keep scipy out of start-up.
+DEFAULT_IMAGES = 25
+
 app = typer.Typer(
     help="Analysis tools for MD + enhanced sampling simulations.",
     no_args_is_help=True,
@@ -522,7 +525,7 @@ def mep(
         float, typer.Option(help="Minimum depth of a basin, in kT (--method basins).")
     ] = 2.0,
     reverse: Annotated[bool, typer.Option("--reverse", help="Swap start and end.")] = False,
-    images: Annotated[int, typer.Option(help="Images (points) along the path.")] = 15,
+    images: Annotated[int, typer.Option(help="Images (points) along the path.")] = DEFAULT_IMAGES,
     dt: Annotated[float, typer.Option(help="String step, in CV units.")] = 0.01,
     max_steps: Annotated[int, typer.Option(help="Maximum string steps.")] = 2000,
     free_ends: Annotated[
@@ -1173,7 +1176,7 @@ def barrier(
         bool,
         typer.Option("--automatic", help="Automatic basins even if estk.yaml names regions."),
     ] = False,
-    images: Annotated[int, typer.Option(help="Images (points) along the paths.")] = 25,
+    images: Annotated[int, typer.Option(help="Images (points) along the paths.")] = DEFAULT_IMAGES,
     units: UnitsOption = None,
 ) -> None:
     """Barriers from the standard and the geometric free-energy surface, side by side:

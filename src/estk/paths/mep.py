@@ -25,7 +25,7 @@ from estk.surface import Surface
 
 log = get_logger(__name__)
 
-DEFAULT_IMAGES = 15
+DEFAULT_IMAGES = 25
 DEFAULT_MIN_DEPTH_KT = 2.0
 
 

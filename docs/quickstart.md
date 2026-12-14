@@ -263,7 +263,7 @@ $ estk mep reweight-d0-cn/combined.dat
  minimum   d0      cn      F (kj/mol)   depth (kT)
  1         1.874   0.984   0.000        global
  2         2.106   1.98    8.046        11.24
-path from (d0=2.106, cn=1.98) to (d0=1.874, cn=0.9843), 15 images
+path from (d0=2.106, cn=1.98) to (d0=1.874, cn=0.9843), 25 images
 ends: start nearest cn=2 (reaction.start); end the lowest other minimum
 barrier          32.687 kj/mol = 0.3388 eV = 11.23 kT
 reverse barrier  40.733 kj/mol = 0.4222 eV = 14.00 kT

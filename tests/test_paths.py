@@ -248,3 +248,10 @@ def test_split_mode_matches_old_mep(surface_file, mep_file):
     np.testing.assert_allclose(path.points, old[:, :2], atol=1e-4)
     # energies: old = linear interpolation on a triangulation, new = bilinear
     np.testing.assert_allclose(path.energies / EV, old[:, 2], atol=2e-3)
+
+
+def test_cli_and_library_default_images_agree():
+    from estk.cli import main
+    from estk.paths import mep
+
+    assert main.DEFAULT_IMAGES == mep.DEFAULT_IMAGES == 25
