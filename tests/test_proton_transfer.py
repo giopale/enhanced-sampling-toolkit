@@ -155,7 +155,11 @@ def indirect(**kw):
 def test_hop_asymmetry():
     pt = indirect()
     values = pt.evaluate_frame(bridged())
-    assert list(values) == ["indirect-delta-pt", "indirect-d-pt", "indirect-asym-pt"]
+    assert list(values) == ["indirect-delta-pt", "indirect-d-pt", "indirect-asym-pt",
+                            "indirect-delta1-pt", "indirect-delta2-pt"]  # fmt: skip
+    assert (values["indirect-delta1-pt"], values["indirect-delta2-pt"]) == pytest.approx(
+        (1.0 - 1.6, 1.0 - 1.8)
+    )
     assert values["indirect-delta-pt"] == pytest.approx(((1.0 - 1.6) + (1.0 - 1.8)) / 2)
     assert values["indirect-asym-pt"] == pytest.approx(((1.0 - 1.6) - (1.0 - 1.8)) / 2)
     # the same atoms after both protons moved: the reverse chain, the same asymmetry formula
@@ -163,6 +167,10 @@ def test_hop_asymmetry():
     assert pt.last_chain == (5, 4, 3, 2, 1)
     assert after["indirect-delta-pt"] == pytest.approx(-((1.0 - 1.8) + (1.0 - 1.6)) / 2)
     assert after["indirect-asym-pt"] == pytest.approx((1.6 + 1.0 - 1.0 - 1.8) / 2)
+    # the hops read from the type 1 side, as before the transfer: O1-O3 first
+    assert (after["indirect-delta1-pt"], after["indirect-delta2-pt"]) == pytest.approx(
+        (1.6 - 1.0, 1.8 - 1.0)
+    )
     assert "direct-asym-pt" not in direct().evaluate_frame(bridged())
 
 
@@ -176,6 +184,11 @@ def test_stepwise_transfer_through_hydronium():
     # the intermediate: H2 on the bridge (1.6 from O1, 1.0 from O3), H4 still on it
     assert deltas[1] == pytest.approx(((1.6 - 1.0) + (1.0 - 1.8)) / 2)
     assert found[1]["indirect-asym-pt"] == pytest.approx(((1.6 - 1.0) - (1.0 - 1.8)) / 2)
+    for v in found:  # delta and Delta are the hops rotated by 45 degrees
+        first, second = v["indirect-delta1-pt"], v["indirect-delta2-pt"]
+        assert v["indirect-delta-pt"] == pytest.approx((first + second) / 2)
+        assert v["indirect-asym-pt"] == pytest.approx((first - second) / 2)
+    assert found[1]["indirect-delta1-pt"] > 0 > found[1]["indirect-delta2-pt"]  # H3O+
     assert deltas[0] < deltas[1] < deltas[2] and deltas[0] < 0 < deltas[2]
     t = pt.transitions()
     assert (t.undefined, t.switches, t.across_same_chain) == (0, 0, 1)
@@ -243,7 +256,8 @@ def test_command(tmp_path, monkeypatch):
     written = tmp_path / "a" / "cv_analysis"
     assert sorted(p.name for p in written.iterdir()) == ["CV-indirect-A", "CV-indirect-liquid"]
     assert (written / "CV-indirect-A").read_text().startswith(
-        "#! FIELDS time indirect-delta-A indirect-d-A indirect-asym-A\n"
+        "#! FIELDS time indirect-delta-A indirect-d-A indirect-asym-A indirect-delta1-A "
+        "indirect-delta2-A\n"
     )  # fmt: skip
     config = load_config(tmp_path / "estk.yaml")
     assert config.cv["indirect-delta-liquid"].source == "cv_analysis/CV-indirect-liquid"

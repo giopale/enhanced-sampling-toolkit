@@ -395,6 +395,19 @@ estk cv proton-transfer --kind indirect --donor pt_type1 --acceptor site_A \
 
   It doesn't depend on which way the chain is read. F(δ, Δ) shows which mechanism the
   transfer takes.
+- **The hops δ₁ and δ₂ (indirect).** `indirect-delta1-<site>` is the hop between the donor
+  (type 1) and the bridge, `indirect-delta2-<site>` the hop between the bridge and the
+  acceptor. Both are read from the type 1 side whichever way the chain runs, so δ = (δ₁ + δ₂)/2
+  and Δ = (δ₁ − δ₂)/2. In F(δ₁, δ₂):
+
+  | Corner | State |
+  |---|---|
+  | (−0.8, −0.8) Å | reactant |
+  | (+0.8, +0.8) Å | product |
+  | (+0.8, −0.8) Å | H₃O⁺ on the bridge |
+  | (−0.8, +0.8) Å | OH⁻ bridge |
+
+  A concerted transfer crosses along the diagonal; a stepwise one goes round a corner.
 - **Stepwise transfers: `--ionic-bridge`.** Without it, the intermediate of a stepwise
   transfer has no chain, so δ is NaN there. With it, two more kinds of chain count:
   - H₃O⁺: the bridge owns 3 H, one of them H-bonded back to the donor;

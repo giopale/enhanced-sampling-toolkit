@@ -17,7 +17,12 @@ For ``indirect`` a third value, the hop asymmetry Delta = (delta_1 - delta_2) / 
 chain (delta_k of hop k), tells apart chains with the same delta: about 0 when both protons are
 halfway or on their donors (concerted), about +0.8 Å when both sit on the bridge (an H3O+
 bridge), about -0.8 Å when neither does (an OH- bridge). It is the same for a chain and its
-reverse.
+reverse. The hops themselves are written too, as ``delta1`` (between the type 1 oxygen and the
+bridge) and ``delta2`` (between the bridge and the type 2 oxygen), each read from the type 1
+side whichever way the chain runs: < 0 with that hop's proton nearer the type 1 side. So
+delta = (delta1 + delta2) / 2 and Delta = (delta1 - delta2) / 2; the reactant is near
+(-0.8, -0.8) Å, the product near (+0.8, +0.8), an H3O+ bridge near (+0.8, -0.8) and an OH-
+bridge near (-0.8, +0.8).
 
 ``ionic_bridge=True`` (``indirect`` only) also builds the chains of a stepwise transfer through
 a charged bridge, which step 2 misses because a proton has already moved:
@@ -119,13 +124,14 @@ class ProtonTransfer:
         self._elements: tuple[np.ndarray, np.ndarray] | None = None
         self.last_chain: tuple[int, ...] | None = None  # the chain chosen in the last frame
         self.last_asymmetry = np.nan  # Delta of that chain (indirect)
+        self.last_hops = (np.nan, np.nan)  # delta1, delta2 of that chain (indirect)
         self.start_trajectory()
 
     @property
     def values(self) -> list[str]:
         names = [f"{self.kind}-delta-{self.name}", f"{self.kind}-d-{self.name}"]
         if self.kind == "indirect":
-            names.append(f"{self.kind}-asym-{self.name}")
+            names += [f"{self.kind}-{v}-{self.name}" for v in ("asym", "delta1", "delta2")]
         return names
 
     @property
@@ -139,7 +145,9 @@ class ProtonTransfer:
     def evaluate_frame(self, frame: Frame) -> dict[str, float]:
         delta, d = self.evaluate(frame)
         self._track(delta)
-        found = (delta, d, self.last_asymmetry) if self.kind == "indirect" else (delta, d)
+        found = (delta, d)
+        if self.kind == "indirect":
+            found += (self.last_asymmetry, *self.last_hops)
         return dict(zip(self.values, found, strict=True))
 
     # --- what happens between consecutive frames (see ChainTransitions) ----------------------
@@ -180,9 +188,11 @@ class ProtonTransfer:
 
     def evaluate(self, frame: Frame) -> tuple[float, float]:
         """(delta, d) of the chosen chain; its atoms go to ``last_chain`` and, for
-        ``indirect``, its hop asymmetry Delta to ``last_asymmetry``."""
+        ``indirect``, its hop asymmetry Delta to ``last_asymmetry`` and its hops (delta1,
+        delta2) to ``last_hops``."""
         self.last_chain = None
         self.last_asymmetry = np.nan
+        self.last_hops = (np.nan, np.nan)
         oxygens, hydrogens = self._oxygen_hydrogen(frame)
         ids, r, box = frame.ids, frame.positions, frame.box
         row = {int(i): k for k, i in enumerate(ids)}
@@ -287,9 +297,13 @@ class ProtonTransfer:
         d = np.mean(distances, axis=0)[ok]
         best = int(np.argmin(np.abs(delta)))
         self.last_chain = tuple(int(ids[k]) for k in c[ok][best])  # atom ids, donor first
-        if hops == 2:  # the same for a chain and its reverse: no sign convention
-            self.last_asymmetry = float((deltas[0][ok][best] - deltas[1][ok][best]) / 2)
         sign = -1.0 if int(c[ok][best, 0]) in type2_rows else 1.0
+        if hops == 2:
+            first, second = float(deltas[0][ok][best]), float(deltas[1][ok][best])
+            # Delta is the same for a chain and its reverse: no sign convention
+            self.last_asymmetry = (first - second) / 2
+            # a type 2 donor reads the chain from the other end: swap the hops and flip them
+            self.last_hops = (first, second) if sign > 0 else (-second, -first)
         return float(sign * delta[best]), float(d[best])
 
     def _oxygen_hydrogen(self, frame: Frame) -> tuple[np.ndarray, np.ndarray]:

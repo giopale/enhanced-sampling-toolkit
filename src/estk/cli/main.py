@@ -1927,7 +1927,8 @@ def cv_proton_transfer(
     """Proton-transfer CVs (delta, d) between donor and acceptor oxygens, as ECToolkits'
     ProtonTransferCV, from each run's dump. Writes <kind>-delta-<site> and <kind>-d-<site>,
     and for indirect also <kind>-asym-<site>, the hop asymmetry (about +0.8 A with both protons
-    on the bridge, -0.8 A with neither, 0 for a concerted transfer)."""
+    on the bridge, -0.8 A with neither, 0 for a concerted transfer), and the two hops
+    <kind>-delta1-<site> (type 1 side) and <kind>-delta2-<site> (type 2 side)."""
     from estk.config import set_cv_values
     from estk.cv import ProtonTransfer, compute_cvs
     from estk.project import Project
