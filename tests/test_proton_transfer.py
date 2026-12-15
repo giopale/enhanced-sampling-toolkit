@@ -231,6 +231,54 @@ def test_cutoffs():
             direct(**bad)
 
 
+def water_and_sites(h=5.95, h_other=(4.3, 4.3, 5)):
+    """O1: a water (H2 towards the free site O3, H4 elsewhere); O5: a protonated site whose
+    H6 points at O1. Type 2: O3 and O5."""
+    return frame_of([("O", (5, 5, 5)), ("H", (h, 5, 5)), ("O", (7.6, 5, 5)), ("H", h_other),
+                     ("O", (5, 7.6, 5)), ("H", (5, 6.55, 5))])  # fmt: skip
+
+
+def test_donor_hydrogens_gate():
+    def pt(**kw):
+        return ProtonTransfer(kind="direct", type1=[1], type2=[3, 5], type_map=TYPES, **kw)
+
+    # without the gate the received hydrogen bond (O5-H6 ... O1) wins: delta jumps to > 0
+    plain = pt()
+    assert plain.evaluate(water_and_sites())[0] == pytest.approx(-(1.05 - 1.55))
+    assert plain.last_chain == (5, 6, 1)
+    # with it O1 still owns 2 H: only the hydrogen bond it donates counts
+    gated = pt(donor_hydrogens=2)
+    assert gated.evaluate(water_and_sites())[0] == pytest.approx(0.95 - 1.65)
+    assert gated.last_chain == (1, 2, 3)
+    # a real transfer: H2 passes the midpoint and O1 owns 1 H; the received bonds count now
+    path = [water_and_sites(h) for h in (5.95, 6.25, 6.35, 6.8)]
+    deltas = [gated.evaluate_frame(f)["direct-delta-pt"] for f in path]
+    assert deltas[0] < deltas[1] < 0 < deltas[2]
+    assert gated.transitions().across_same_chain == 1  # 1-2-3 becoming 3-2-1
+    assert gated.transitions().across_by_switch == 0
+    assert deltas[3] > 0
+    with pytest.raises(EstError, match="donor hydrogens"):
+        pt(donor_hydrogens=0)
+
+
+def test_donor_hydrogens_gate_keeps_the_stepwise_path():
+    # O1 is a water: H2 (towards the bridge) and H7 (away from the chain)
+    path = [bridged(), bridged(h2=3.6), bridged(h2=3.6, h4=6.4)]
+    path = [frame_of_with_h(f, (2, 4, 5)) for f in path]
+    plain = indirect(ionic_bridge=True)
+    gated = indirect(ionic_bridge=True, donor_hydrogens=2)
+    for f in path:
+        np.testing.assert_allclose(gated.evaluate(f), plain.evaluate(f))
+        assert not np.isnan(gated.evaluate(f)).any()
+
+
+def frame_of_with_h(frame, xyz):
+    """``frame`` with one more H at ``xyz`` (the next id)."""
+    return Frame(step=0, box=frame.box, ids=np.append(frame.ids, frame.ids.max() + 1),
+                 positions=np.vstack([frame.positions, xyz]),
+                 columns={"type": np.append(frame.columns["type"], "1")})  # fmt: skip
+
+
 def test_errors():
     with pytest.raises(EstError, match="kind indirect"):
         ProtonTransfer(kind="direct", type1=[1], type2=[2], ionic_bridge=True)

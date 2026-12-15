@@ -1930,6 +1930,14 @@ def cv_proton_transfer(
         float,
         typer.Option(help="Widest hydrogen-bond angle of a hop, in degrees (ECToolkits: 30)."),
     ] = 30.0,
+    donor_hydrogens: Annotated[
+        int | None,
+        typer.Option(
+            help="H of an intact donor, e.g. 2 for water: a chain counts with the proton still "
+            "on the donor only while it owns that many, and with the proton moved only while it "
+            "owns fewer (removes jumps between donated and received hydrogen bonds)."
+        ),
+    ] = None,
     tag: Annotated[
         str | None,
         typer.Option(
@@ -1975,7 +1983,7 @@ def cv_proton_transfer(
             water=atoms(water, "water") if water else [], name=name,
             file=f"{output_dir}/CV-{kind}-{name}", type_map=config.atoms.type_map,
             ectoolkits_compat=ectoolkits_compat, ionic_bridge=ionic_bridge, max_oo=max_oo,
-            max_angle=max_angle,
+            max_angle=max_angle, donor_hydrogens=donor_hydrogens,
         ))  # fmt: skip
     if not config.atoms.type_map:
         log.info("no atoms.type_map in %s: O and H come from the dump's element column",
@@ -1990,7 +1998,9 @@ def cv_proton_transfer(
     console.print(table)
     _print_chain_transitions(written, every)
     console.print(f"hops: O-O below {max_oo:g} Å, angle at most {max_angle:g}°"
-                  + (", ionic bridges" if ionic_bridge else ""), style="dim")  # fmt: skip
+                  + (", ionic bridges" if ionic_bridge else "")
+                  + (f", donor with {donor_hydrogens} H" if donor_hydrogens else ""),
+                  style="dim")  # fmt: skip
     sources = {v: program.file for program in programs for v in program.values}
     if save:
         set_cv_values(config.path, "source", sources)  # type: ignore[arg-type]

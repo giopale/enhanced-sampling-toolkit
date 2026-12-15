@@ -38,6 +38,17 @@ delta = 0 on the same atoms (the intermediate at delta ~ 0, Delta ~ +-0.8 Å) in
 undefined frames. A hydroxide or hydronium already in the liquid next to the sites looks like
 such an intermediate.
 
+``donor_hydrogens=n`` (e.g. 2 for an adsorbed water) ties the direction of a chain to the
+proton count of its type 1 oxygen T. Take the hop that touches T: if T owns that hop's H
+(the proton has not left T), the chain counts only while T owns at least n H; if not (the
+proton has gone, or comes from elsewhere), only while T owns at most n - 1. Without it, a
+water that donates a hydrogen bond to a site (delta < 0) and receives one from a protonated
+site (delta > 0) gives two chains of opposite sign, and the smallest |delta| jumps between
+them with no proton moving. With it, the second chain counts only once the water has lost a
+proton. In a real transfer T loses the H exactly when it passes the midpoint, where the
+chain keeps its atoms, so delta stays continuous. It is the condition
+(CN - n + 0.5) * delta < 0 applied to the chains instead of to the frames.
+
 Bridges and acceptors farther than ``max_oo`` never pass step 3, so they are left out before
 building the chains; the chains keep ECToolkits' order, so ties are resolved the same way.
 Distances use the minimum image. Atom numbers are LAMMPS ids (1-based).
@@ -110,6 +121,7 @@ class ProtonTransfer:
     type_map: Mapping[int, str] = field(default_factory=dict)  # LAMMPS type -> element
     ectoolkits_compat: bool = False  # also accept bridges equal to the donor (see above)
     ionic_bridge: bool = False  # also chains through an H3O+ or OH- bridge (see above)
+    donor_hydrogens: int | None = None  # H of an intact type 1 oxygen: gates directions
     max_oo: float = HBOND_DISTANCE  # Å, longest O-O distance of a hop
     max_angle: float = HBOND_ANGLE  # degrees, widest angle of a hop
     atoms: None = None  # every atom is needed (the H-O pairing uses all of them)
@@ -125,6 +137,8 @@ class ProtonTransfer:
             raise EstError(f"the O-O cutoff must be positive, got {self.max_oo:g}")
         if not 0 < self.max_angle <= 180:
             raise EstError(f"the angle cutoff must be in (0, 180] degrees, got {self.max_angle:g}")
+        if self.donor_hydrogens is not None and self.donor_hydrogens < 1:
+            raise EstError(f"donor hydrogens must be at least 1, got {self.donor_hydrogens}")
         if self.ionic_bridge and self.kind != "indirect":
             raise EstError("an ionic bridge needs kind indirect")
         self._elements: tuple[np.ndarray, np.ndarray] | None = None
@@ -267,6 +281,8 @@ class ProtonTransfer:
                                     for h2 in bonded.get(acceptor, []):
                                         chains.append((donor, h1, bridge, h2, acceptor))
                                         owners.append((0, 1))
+        if self.donor_hydrogens is not None and chains:
+            chains, owners = self._gate(chains, owners, set(t1), bonded)
         if not chains:
             return np.nan, np.nan
 
@@ -311,6 +327,27 @@ class ProtonTransfer:
             # a type 2 donor reads the chain from the other end: swap the hops and flip them
             self.last_hops = (first, second) if sign > 0 else (-second, -first)
         return float(sign * delta[best]), float(d[best])
+
+    def _gate(
+        self,
+        chains: list[tuple[int, ...]],
+        owners: list[tuple[int, ...]],
+        type1_rows: set[int],
+        bonded: Mapping[int, list[int]],
+    ) -> tuple[list[tuple[int, ...]], list[tuple[int, ...]]]:
+        """Keep the chains whose direction agrees with the H count of their type 1 oxygen."""
+        n = self.donor_hydrogens
+        kept, kept_owners = [], []
+        for chain, owner in zip(chains, owners, strict=True):
+            forward = chain[0] in type1_rows  # the type 1 oxygen donates
+            end = chain[0] if forward else chain[-1]
+            # does it still own the H of the hop that touches it?
+            holds = owner[0] == 0 if forward else owner[-1] == 1
+            count = len(bonded.get(end, []))
+            if (count >= n) if holds else (count <= n - 1):
+                kept.append(chain)
+                kept_owners.append(owner)
+        return kept, kept_owners
 
     def _oxygen_hydrogen(self, frame: Frame) -> tuple[np.ndarray, np.ndarray]:
         if self._elements is None:  # all atoms, sorted by id: the same rows in every frame

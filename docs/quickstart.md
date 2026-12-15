@@ -421,6 +421,18 @@ estk cv proton-transfer --kind indirect --donor pt_type1 --acceptor site_A \
   acceptor side.
 - **Frames without a chain** are NaN. estk drops those frames when it loads the CV, so use
   δ where a hydrogen bond exists.
+- **Jumps between donated and received hydrogen bonds: `--donor-hydrogens`.** A water
+  that donates a hydrogen bond to one site (δ < 0) while a protonated site donates one to it
+  (δ > 0 once read from the donor side) gives two chains of opposite sign. The smallest |δ|
+  then jumps between them across δ = 0, with no proton moving; this is most of the
+  `δ=0 switch` count of a direct transfer to the surface. `--donor-hydrogens 2` (for a water
+  donor) ties each chain's direction to the donor's proton count:
+  - a chain with the proton still on the donor counts only while the donor owns 2 H;
+  - a chain with the proton already moved, or coming from elsewhere, only while it owns 1.
+
+  In a real transfer the donor loses the H exactly as it passes the midpoint, so δ stays
+  continuous. It is the condition (CN − 1.5)·δ < 0 applied when choosing the chain, not
+  afterwards to the frames. It also works with `--ionic-bridge`.
 - **Cutoffs: `--max-oo` and `--max-angle`.** A hop counts with an O–O distance below 3.5 Å
   and an angle of at most 30°, as in ECToolkits. To check that a result doesn't depend on
   them, compute the CVs again with other cutoffs and a `--tag`, which keeps the new CVs under
