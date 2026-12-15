@@ -7,7 +7,7 @@ For a pair of oxygen sets (type 1, e.g. an adsorbed O; type 2, e.g. a surface si
    water O - its H - acceptor O (``indirect``), with type 1 donating to type 2 and the
    reverse;
 3. a chain counts if every hop has an O-O distance below 3.5 Å and an angle at the donor,
-   between the acceptor and the H, of at most 30°;
+   between the acceptor and the H, of at most 30° (``max_oo`` and ``max_angle``);
 4. for each chain, ``delta`` is the mean over its hops of d(donor, H) - d(acceptor, H) and
    ``d`` the mean donor-acceptor distance; the chain with the smallest |delta| is taken, its
    delta negated if a type 2 oxygen donates (so delta < 0: the proton is on the type 1 side,
@@ -38,7 +38,7 @@ delta = 0 on the same atoms (the intermediate at delta ~ 0, Delta ~ +-0.8 Å) in
 undefined frames. A hydroxide or hydronium already in the liquid next to the sites looks like
 such an intermediate.
 
-Bridges and acceptors farther than 3.5 Å never pass step 3, so they are left out before
+Bridges and acceptors farther than ``max_oo`` never pass step 3, so they are left out before
 building the chains; the chains keep ECToolkits' order, so ties are resolved the same way.
 Distances use the minimum image. Atom numbers are LAMMPS ids (1-based).
 
@@ -110,6 +110,8 @@ class ProtonTransfer:
     type_map: Mapping[int, str] = field(default_factory=dict)  # LAMMPS type -> element
     ectoolkits_compat: bool = False  # also accept bridges equal to the donor (see above)
     ionic_bridge: bool = False  # also chains through an H3O+ or OH- bridge (see above)
+    max_oo: float = HBOND_DISTANCE  # Å, longest O-O distance of a hop
+    max_angle: float = HBOND_ANGLE  # degrees, widest angle of a hop
     atoms: None = None  # every atom is needed (the H-O pairing uses all of them)
 
     def __post_init__(self) -> None:
@@ -119,6 +121,10 @@ class ProtonTransfer:
             raise EstError("proton transfer needs donor and acceptor atoms")
         if self.kind == "indirect" and not self.water:
             raise EstError("indirect proton transfer needs the bridge water oxygens")
+        if self.max_oo <= 0:
+            raise EstError(f"the O-O cutoff must be positive, got {self.max_oo:g}")
+        if not 0 < self.max_angle <= 180:
+            raise EstError(f"the angle cutoff must be in (0, 180] degrees, got {self.max_angle:g}")
         if self.ionic_bridge and self.kind != "indirect":
             raise EstError("an ionic bridge needs kind indirect")
         self._elements: tuple[np.ndarray, np.ndarray] | None = None
@@ -216,7 +222,7 @@ class ProtonTransfer:
         involved = np.unique(np.array(t1 + t2 + water))
         slot = {int(k): i for i, k in enumerate(involved)}
         o_o = box.minimum_image(r[involved][None, :, :] - r[involved][:, None, :])
-        close = np.einsum("ijk,ijk->ij", o_o, o_o) < HBOND_DISTANCE**2
+        close = np.einsum("ijk,ijk->ij", o_o, o_o) < self.max_oo**2
 
         def near(a: int, others: list[int]) -> list[int]:
             within = close[slot[a]]
@@ -288,7 +294,7 @@ class ProtonTransfer:
             angle = np.degrees(np.arctan2(cross, np.einsum("ik,ik->i", axis, arm)))
             zero = d_oo == 0
             angle[zero] = np.where(np.all(to_h[zero] < 0, axis=1), 180.0, 0.0)
-            ok &= (d_oo < HBOND_DISTANCE) & (angle <= HBOND_ANGLE)
+            ok &= (d_oo < self.max_oo) & (angle <= self.max_angle)
             deltas.append(d_oh - np.linalg.norm(from_acceptor_to_h, axis=1))
             distances.append(d_oo)
         if not ok.any():

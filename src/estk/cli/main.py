@@ -1923,6 +1923,20 @@ def cv_proton_transfer(
             "(delta stays defined in the intermediate).",
         ),
     ] = False,
+    max_oo: Annotated[
+        float, typer.Option(help="Longest O-O distance of a hop, in Å (ECToolkits: 3.5).")
+    ] = 3.5,
+    max_angle: Annotated[
+        float,
+        typer.Option(help="Widest hydrogen-bond angle of a hop, in degrees (ECToolkits: 30)."),
+    ] = 30.0,
+    tag: Annotated[
+        str | None,
+        typer.Option(
+            help="Appended to the CV names and files, e.g. a40 gives indirect-delta-B-a40: "
+            "keeps runs with other cutoffs apart."
+        ),
+    ] = None,
 ) -> None:
     """Proton-transfer CVs (delta, d) between donor and acceptor oxygens, as ECToolkits'
     ProtonTransferCV, from each run's dump. Writes <kind>-delta-<site> and <kind>-d-<site>,
@@ -1954,11 +1968,14 @@ def cv_proton_transfer(
     programs = []
     for site in acceptor:
         name = site.removeprefix("site_") if site in groups else site.replace(",", "_")
+        if tag:
+            name = f"{name}-{tag}"
         programs.append(ProtonTransfer(
             kind=kind, type1=atoms(donor, "donor"), type2=atoms(site, "acceptor"),
             water=atoms(water, "water") if water else [], name=name,
             file=f"{output_dir}/CV-{kind}-{name}", type_map=config.atoms.type_map,
-            ectoolkits_compat=ectoolkits_compat, ionic_bridge=ionic_bridge,
+            ectoolkits_compat=ectoolkits_compat, ionic_bridge=ionic_bridge, max_oo=max_oo,
+            max_angle=max_angle,
         ))  # fmt: skip
     if not config.atoms.type_map:
         log.info("no atoms.type_map in %s: O and H come from the dump's element column",
@@ -1972,6 +1989,8 @@ def cv_proton_transfer(
                       os.path.relpath(item.path, config.runs_root))  # fmt: skip
     console.print(table)
     _print_chain_transitions(written, every)
+    console.print(f"hops: O-O below {max_oo:g} Å, angle at most {max_angle:g}°"
+                  + (", ionic bridges" if ionic_bridge else ""), style="dim")  # fmt: skip
     sources = {v: program.file for program in programs for v in program.values}
     if save:
         set_cv_values(config.path, "source", sources)  # type: ignore[arg-type]

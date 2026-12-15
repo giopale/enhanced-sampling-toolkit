@@ -421,6 +421,19 @@ estk cv proton-transfer --kind indirect --donor pt_type1 --acceptor site_A \
   acceptor side.
 - **Frames without a chain** are NaN. estk drops those frames when it loads the CV, so use
   δ where a hydrogen bond exists.
+- **Cutoffs: `--max-oo` and `--max-angle`.** A hop counts with an O–O distance below 3.5 Å
+  and an angle of at most 30°, as in ECToolkits. To check that a result doesn't depend on
+  them, compute the CVs again with other cutoffs and a `--tag`, which keeps the new CVs under
+  their own names (`indirect-delta-B-a40`, file `CV-indirect-B-a40`):
+
+  ```bash
+  estk cv proton-transfer --kind indirect --donor pt_type1 --acceptor site_B \
+      --water water_oxygens --ionic-bridge --max-angle 40 --tag a40 --save -j 16
+  estk reweight indirect-delta-B-a40 indirect-d-B-a40
+  ```
+
+  Looser cutoffs only add chains, so fewer frames are undefined. If the barrier moves by
+  less than the spread between runs, the cutoffs don't matter for it.
 - **The liquid site differs from the old code.** For indirect transfer to the liquid,
   ECToolkits sometimes uses the donor itself as the "bridge", by a numerical accident.
   `--ectoolkits-compat` reproduces that, to compare with old files.

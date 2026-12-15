@@ -215,6 +215,22 @@ def test_ionic_bridge_ignores_a_neutral_double_donor():
     assert np.isnan(indirect(ionic_bridge=True).evaluate(frame_of(atoms))).all()
 
 
+def test_cutoffs():
+    # O1 - H2 ... O3, 2.6 Å apart, with H2 35° off the O-O axis
+    h = (5 + np.cos(np.radians(35)), 5 + np.sin(np.radians(35)), 5)
+    bent = frame_of([("O", (5, 5, 5)), ("H", h), ("O", (7.6, 5, 5))])
+    assert np.isnan(direct().evaluate(bent)).all()  # ECToolkits' 30°
+    assert not np.isnan(direct(max_angle=40).evaluate(bent)).any()
+    straight = frame_of([("O", (5, 5, 5)), ("H", (6.0, 5, 5)), ("O", (8.6, 5, 5))])  # 3.6 Å
+    assert np.isnan(direct().evaluate(straight)).all()
+    assert direct(max_oo=3.7).evaluate(straight) == pytest.approx((1.0 - 2.6, 3.6))
+    assert np.isnan(direct(max_oo=3.0).evaluate(frame_of(
+        [("O", (5, 5, 5)), ("H", (6.0, 5, 5)), ("O", (8.1, 5, 5))]))).all()  # fmt: skip
+    for bad in ({"max_oo": 0}, {"max_angle": 0}, {"max_angle": 200}):
+        with pytest.raises(EstError, match="cutoff"):
+            direct(**bad)
+
+
 def test_errors():
     with pytest.raises(EstError, match="kind indirect"):
         ProtonTransfer(kind="direct", type1=[1], type2=[2], ionic_bridge=True)
@@ -266,6 +282,25 @@ def test_command(tmp_path, monkeypatch):
     reference = np.loadtxt(REFERENCE / "ref-indirect-sites.txt")[:, 1]
     keep = ~np.isnan(reference)
     np.testing.assert_allclose(table["indirect-d-A"], reference[keep], atol=5e-6)
+
+    # other cutoffs under their own names, next to the first ones
+    result = CliRunner().invoke(app, [
+        "cv", "proton-transfer", "--kind", "indirect", "--donor", "ads", "--acceptor", "site_A",
+        "--water", "water_oxygens", "--dump", "traj.lammpstrj.gz", "--max-oo", "3.7",
+        "--max-angle", "40", "--tag", "wide", "--save",
+    ])  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert "O-O below 3.7 Å, angle at most 40°" in result.output
+    assert (
+        (written / "CV-indirect-A-wide")
+        .read_text()
+        .startswith("#! FIELDS time indirect-delta-A-wide indirect-d-A-wide")
+    )
+    wide = np.loadtxt(written / "CV-indirect-A-wide", comments="#")[:, 1]
+    assert np.isnan(wide).sum() <= np.isnan(reference).sum()  # looser: never fewer chains
+    config = load_config(tmp_path / "estk.yaml")
+    assert config.cv["indirect-delta-A-wide"].source == "cv_analysis/CV-indirect-A-wide"
+    assert config.cv["indirect-delta-A"].source == "cv_analysis/CV-indirect-A"
 
     bad = CliRunner().invoke(app, ["cv", "proton-transfer", "--kind", "direct", "--donor",
                                    "nowhere", "--acceptor", "site_A"])  # fmt: skip
